@@ -4,12 +4,21 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
 
 func makeTestJWT(t *testing.T, claims map[string]any) string {
 	t.Helper()
@@ -118,5 +127,58 @@ func TestGoogleVerifier_VerifyToken(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidGoogleToken)
 		assert.Contains(t, err.Error(), "token must have three segments")
 		assert.NotContains(t, err.Error(), "does not match allowed client IDs")
+	})
+}
+
+func TestCertDiagnosticsTransport(t *testing.T) {
+	t.Run("sets default headers and surfaces non-200 details", func(t *testing.T) {
+		var seenUA, seenAccept string
+		tr := &certDiagnosticsTransport{
+			base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				seenUA = req.Header.Get("User-Agent")
+				seenAccept = req.Header.Get("Accept")
+				return &http.Response{
+					StatusCode: http.StatusForbidden,
+					Header: http.Header{
+						"Server":       []string{"envoy"},
+						"Via":          []string{"1.1 proxy"},
+						"Content-Type": []string{"text/plain"},
+					},
+					Body: io.NopCloser(strings.NewReader("blocked\n  by egress policy")),
+				}, nil
+			}),
+		}
+
+		req, err := http.NewRequest(http.MethodGet, "https://www.googleapis.com/oauth2/v3/certs", nil)
+		require.NoError(t, err)
+
+		resp, err := tr.RoundTrip(req)
+		assert.Nil(t, resp)
+		require.Error(t, err)
+		assert.Equal(t, "PGuard-Backend/1.0", seenUA)
+		assert.Equal(t, "application/json", seenAccept)
+		assert.Contains(t, err.Error(), "status=403")
+		assert.Contains(t, err.Error(), `server="envoy"`)
+		assert.Contains(t, err.Error(), `via="1.1 proxy"`)
+		assert.Contains(t, err.Error(), `body="blocked by egress policy"`)
+	})
+
+	t.Run("passes through 200 responses untouched", func(t *testing.T) {
+		tr := &certDiagnosticsTransport{
+			base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader(`{"keys":[]}`)),
+				}, nil
+			}),
+		}
+
+		req, err := http.NewRequest(http.MethodGet, "https://www.googleapis.com/oauth2/v3/certs", nil)
+		require.NoError(t, err)
+
+		resp, err := tr.RoundTrip(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
 	})
 }
