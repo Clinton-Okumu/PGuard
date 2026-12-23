@@ -224,6 +224,39 @@ object SocialAppGuards {
         return isShortsActiveInHierarchy(listOfNotNull(node))
     }
 
+    internal fun debugShortsReasons(roots: List<AccessibilityNodeInfo>): String {
+        val reasons = ArrayList<String>()
+        val collectedTexts = ArrayList<String>()
+        var regularWatchViewPresent = false
+        var nonShortsTabSelected = false
+        bfsMatchesAny(roots) { node, viewId, desc, text, stateDesc, parentSelected ->
+            val lowerId = viewId.lowercase(Locale.ROOT)
+            if (collectedTexts.size < 250) {
+                if (desc.isNotBlank()) collectedTexts.add(desc)
+                if (text.isNotBlank()) collectedTexts.add(text)
+            }
+            if (REGULAR_YOUTUBE_WATCH_VIEW_IDS.any { lowerId.contains(it) }) regularWatchViewPresent = true
+            val isSelected = node.isSelected || node.isChecked
+            val lowerDesc = desc.trim().lowercase(Locale.ROOT)
+            val lowerText = text.trim().lowercase(Locale.ROOT)
+            val lowerState = stateDesc.trim().lowercase(Locale.ROOT)
+            if ((isSelected || parentSelected || lowerState.contains("selected") || lowerDesc.contains("selected")) &&
+                (lowerText in NON_SHORTS_YOUTUBE_TABS ||
+                    lowerDesc in NON_SHORTS_YOUTUBE_TABS ||
+                    NON_SHORTS_YOUTUBE_TABS.any { tab -> lowerDesc.startsWith("$tab,") || lowerDesc.startsWith("$tab tab") })
+            ) nonShortsTabSelected = true
+            if (ACTIVE_SHORTS_VIEW_IDS.any { lowerId.contains(it) }) {
+                if (reasons.size < 8) reasons.add("id=$viewId desc=${desc.take(60)} text=${text.take(60)}")
+            }
+            if (isShortsNodeActive(viewId, desc, text, stateDesc, isSelected, node.isFocused, parentSelected)) {
+                if (reasons.size < 8) reasons.add("active=$viewId desc=${desc.take(60)} text=${text.take(60)} sel=$isSelected parentSel=$parentSelected focus=${node.isFocused}")
+            }
+            false
+        }
+        val sig = isShortsScreenSignature(collectedTexts)
+        return "reasons=$reasons regularWatch=$regularWatchViewPresent nonShortsTab=$nonShortsTabSelected sig=$sig texts=${collectedTexts.filter { it.isNotBlank() }.take(40)}"
+    }
+
     fun isShortsActiveInHierarchy(roots: List<AccessibilityNodeInfo>): Boolean {
         val collectedTexts = ArrayList<String>(128)
         var nonShortsTabSelected = false

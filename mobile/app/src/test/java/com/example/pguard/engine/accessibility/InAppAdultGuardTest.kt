@@ -381,4 +381,32 @@ class InAppAdultGuardTest {
             )
         )
     }
+
+    @Test
+    fun `spotify subscription and account pages mentioning explicit music content are not blocked`() {
+        val spotifySubscriptionTexts = listOf(
+            "Your plan",
+            "Premium Family",
+            "Up to 6 Premium accounts",
+            "Block explicit content",
+            "Manage your subscription",
+            "Allow explicit content"
+        )
+        assertNull(
+            InAppAdultGuard.findAdultScreenMatch(
+                packageName = "com.android.chrome",
+                activeUrl = "https://www.spotify.com/account/subscription/",
+                visibleTexts = spotifySubscriptionTexts,
+                isBrowser = true
+            )
+        )
+        assertNotNull(
+            InAppAdultGuard.findAdultScreenMatch(
+                packageName = "com.android.chrome",
+                activeUrl = "https://example.com/",
+                visibleTexts = listOf("Warning: sexually explicit content ahead"),
+                isBrowser = true
+            )
+        )
+    }
 }

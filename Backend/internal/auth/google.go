@@ -91,20 +91,25 @@ func (v *GoogleVerifier) VerifyToken(ctx context.Context, rawToken string) (*Goo
 			return nil, fmt.Errorf("%w: %v", ErrInvalidGoogleToken, err)
 		}
 	} else {
-		var valid bool
+		parsed, parseErr := idtoken.ParsePayload(rawToken)
+		if parseErr != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidGoogleToken, parseErr)
+		}
+
+		var matchedClientID string
 		for _, clientID := range v.allowedClientIDs {
-			payload, err = idtoken.Validate(ctx, rawToken, clientID)
-			if err == nil {
-				valid = true
+			if clientID != "" && parsed.Audience == clientID {
+				matchedClientID = clientID
 				break
 			}
 		}
-		if !valid {
-			aud := ""
-			if parsed, parseErr := idtoken.ParsePayload(rawToken); parseErr == nil {
-				aud = parsed.Audience
-			}
-			return nil, fmt.Errorf("%w: token audience %q does not match allowed client IDs %q (%v)", ErrInvalidGoogleToken, aud, v.allowedClientIDs, err)
+		if matchedClientID == "" {
+			return nil, fmt.Errorf("%w: token audience %q does not match allowed client IDs %q", ErrInvalidGoogleToken, parsed.Audience, v.allowedClientIDs)
+		}
+
+		payload, err = idtoken.Validate(ctx, rawToken, matchedClientID)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidGoogleToken, err)
 		}
 	}
 

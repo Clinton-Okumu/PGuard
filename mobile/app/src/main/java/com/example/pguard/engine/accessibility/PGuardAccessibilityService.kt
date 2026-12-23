@@ -1209,6 +1209,7 @@ class PGuardAccessibilityService : AccessibilityService() {
             (System.currentTimeMillis() - lastShortsBlockedTimestamp) >= SHORTS_COOLDOWN_MS &&
             SocialAppGuards.isShortsActiveInHierarchy(roots)
         ) {
+            Log.w(TAG, "Shorts hierarchy match: ${SocialAppGuards.debugShortsReasons(roots)}")
             triggerShortsBlock(packageName)
             return true
         }
@@ -1242,6 +1243,7 @@ class PGuardAccessibilityService : AccessibilityService() {
         if (now - lastShortsBlockedTimestamp < SHORTS_COOLDOWN_MS) return false
 
         if (SocialAppGuards.isYouTubeShortsEventMatch(event)) {
+            Log.w(TAG, "Shorts event match: ${describeShortsEvent(event)}")
             triggerShortsBlock(packageName)
             return true
         }
@@ -1263,6 +1265,14 @@ class PGuardAccessibilityService : AccessibilityService() {
         pendingSocialScanRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingSocialScanRunnable = null
         return runSocialGuardHierarchyScan(packageName, event)
+    }
+
+    private fun describeShortsEvent(event: AccessibilityEvent): String {
+        val src = event.source
+        val subtree = BrowserInspector.collectSubtreeTexts(src, maxDepth = 5, maxItems = 15)
+        return "type=${event.eventType} class=${event.className} text=${event.text} desc=${event.contentDescription} " +
+            "srcId=${src?.viewIdResourceName} parentId=${src?.parent?.viewIdResourceName} " +
+            "srcDesc=${src?.contentDescription} srcText=${src?.text} subtree=$subtree"
     }
 
     private fun triggerShortsBlock(packageName: String) {

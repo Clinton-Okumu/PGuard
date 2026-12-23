@@ -320,7 +320,12 @@ object InAppAdultGuard {
         "blur mature",
         "display media that may contain sensitive content",
         "mark media you post as containing material that may be sensitive",
-        "allow access to age-restricted"
+        "allow access to age-restricted",
+        "allow explicit content",
+        "block explicit content",
+        "filter explicit content",
+        "play explicit content",
+        "manage explicit content"
     )
 
     private val CLICK_NSFW_GATE_PATTERNS = listOf(
@@ -355,7 +360,7 @@ object InAppAdultGuard {
         Regex("""\b(?:blurred|hidden)\s+(?:because|due\s+to|for)\b.*\b(?:mature|nsfw|sensitive|adult|18\+|explicit)\b""", RegexOption.IGNORE_CASE),
         Regex("""\bcontent\s+warning\b.*\b(?:adult|nudity|sexual|mature|nsfw|sensitive|18\+|explicit)\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:potentially\s+)?sensitive\s+(?:content|media|material)\b""", RegexOption.IGNORE_CASE),
-        Regex("""\b(?:adult|explicit)\s+(?:content|media|material|only|warning|profile|community|channel)\b""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:adult|sexually\s+explicit)\s+(?:content|media|material|only|warning|profile|community|channel)\b""", RegexOption.IGNORE_CASE),
         Regex("""\bage[\s\-]?restricted\b""", RegexOption.IGNORE_CASE),
         Regex("""\b(?:you\s+must\s+be\s+(?:at\s+least\s+)?18(?:\+|(?:\s+or\s+older))?|confirm\s+(?:you\s+are\s+)?over\s+18|are\s+you\s+(?:18\s+or\s+older|over\s+18)|yes,?\s*i['’]?(?:m|\s+am)\s+(?:over\s+18|18\s+or\s+older)|i\s+am\s+18\s+or\s+older|must\s+be\s+18\+)\b""", RegexOption.IGNORE_CASE),
         Regex("""\b18\+\s*(?:only|content|community|channel|nsfw|mature|adult|media|post|profile|warning|restricted)\b""", RegexOption.IGNORE_CASE),

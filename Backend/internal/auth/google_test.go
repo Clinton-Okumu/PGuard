@@ -2,11 +2,25 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func makeTestJWT(t *testing.T, claims map[string]any) string {
+	t.Helper()
+	headerJSON, err := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": "test-kid"})
+	require.NoError(t, err)
+	payloadJSON, err := json.Marshal(claims)
+	require.NoError(t, err)
+
+	enc := base64.RawURLEncoding.EncodeToString
+	return enc(headerJSON) + "." + enc(payloadJSON) + "." + enc([]byte("signature"))
+}
 
 func TestGoogleVerifier_VerifyToken(t *testing.T) {
 	ctx := context.Background()
@@ -58,5 +72,51 @@ func TestGoogleVerifier_VerifyToken(t *testing.T) {
 		assert.Nil(t, payload)
 		assert.ErrorIs(t, err, ErrInvalidGoogleToken)
 		assert.Contains(t, err.Error(), "GOOGLE_CLIENT_IDS")
+	})
+
+	t.Run("preserves underlying validation error when audience matches first client ID", func(t *testing.T) {
+		v := &GoogleVerifier{
+			allowedClientIDs: []string{"client-a", "client-b"},
+			devMockAuth:      false,
+		}
+		expiredToken := makeTestJWT(t, map[string]any{
+			"aud": "client-a",
+			"exp": time.Now().Add(-10 * time.Minute).Unix(),
+		})
+
+		payload, err := v.VerifyToken(ctx, expiredToken)
+		assert.Nil(t, payload)
+		assert.ErrorIs(t, err, ErrInvalidGoogleToken)
+		assert.Contains(t, err.Error(), "token expired")
+		assert.NotContains(t, err.Error(), "does not match allowed client IDs")
+	})
+
+	t.Run("rejects token when audience does not match any allowed client ID", func(t *testing.T) {
+		v := &GoogleVerifier{
+			allowedClientIDs: []string{"client-a", "client-b"},
+			devMockAuth:      false,
+		}
+		token := makeTestJWT(t, map[string]any{
+			"aud": "client-other",
+			"exp": time.Now().Add(10 * time.Minute).Unix(),
+		})
+
+		payload, err := v.VerifyToken(ctx, token)
+		assert.Nil(t, payload)
+		assert.ErrorIs(t, err, ErrInvalidGoogleToken)
+		assert.Contains(t, err.Error(), `token audience "client-other" does not match allowed client IDs`)
+	})
+
+	t.Run("returns parse error for malformed token", func(t *testing.T) {
+		v := &GoogleVerifier{
+			allowedClientIDs: []string{"client-a"},
+			devMockAuth:      false,
+		}
+
+		payload, err := v.VerifyToken(ctx, "not-a-jwt")
+		assert.Nil(t, payload)
+		assert.ErrorIs(t, err, ErrInvalidGoogleToken)
+		assert.Contains(t, err.Error(), "token must have three segments")
+		assert.NotContains(t, err.Error(), "does not match allowed client IDs")
 	})
 }
