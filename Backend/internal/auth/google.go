@@ -26,19 +26,23 @@ type GoogleVerifier struct {
 	devMockAuth      bool
 }
 
+func cleanEnvValue(val string) string {
+	return strings.Trim(strings.TrimSpace(val), `"'`)
+}
+
 func NewGoogleVerifier() *GoogleVerifier {
-	rawClientIDs := os.Getenv("GOOGLE_CLIENT_IDS")
+	rawClientIDs := cleanEnvValue(os.Getenv("GOOGLE_CLIENT_IDS"))
 	var clientIDs []string
 	if rawClientIDs != "" {
 		for _, id := range strings.Split(rawClientIDs, ",") {
-			trimmed := strings.TrimSpace(id)
+			trimmed := cleanEnvValue(id)
 			if trimmed != "" {
 				clientIDs = append(clientIDs, trimmed)
 			}
 		}
 	}
 
-	devMockAuth := strings.EqualFold(os.Getenv("DEV_MOCK_AUTH"), "true")
+	devMockAuth := strings.EqualFold(cleanEnvValue(os.Getenv("DEV_MOCK_AUTH")), "true")
 
 	return &GoogleVerifier{
 		allowedClientIDs: clientIDs,
@@ -96,7 +100,7 @@ func (v *GoogleVerifier) VerifyToken(ctx context.Context, rawToken string) (*Goo
 			}
 		}
 		if !valid {
-			return nil, fmt.Errorf("%w: token audience does not match allowed client IDs", ErrInvalidGoogleToken)
+			return nil, fmt.Errorf("%w: token audience does not match allowed client IDs (%v)", ErrInvalidGoogleToken, err)
 		}
 	}
 
