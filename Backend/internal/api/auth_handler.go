@@ -66,7 +66,7 @@ func (h *AuthHandler) HandleGoogleAuth(w http.ResponseWriter, r *http.Request) {
 	googlePayload, err := h.googleVerifier.VerifyToken(r.Context(), req.IDToken)
 	if err != nil {
 		h.logger.Printf("ERROR: google token verification: %v", err)
-		_ = utils.WriteJSON(w, http.StatusUnauthorized, utils.Envelope{"error": "Invalid Google token"})
+		_ = utils.WriteJSON(w, http.StatusUnauthorized, utils.Envelope{"error": "Invalid Google token", "detail": err.Error()})
 		return
 	}
 
