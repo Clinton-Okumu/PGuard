@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -13,6 +15,8 @@ import (
 	"google.golang.org/api/idtoken"
 	"google.golang.org/api/option"
 )
+
+const defaultGoogleCertsURL = "https://www.googleapis.com/oauth2/v3/certs"
 
 var (
 	ErrInvalidGoogleToken = errors.New("invalid google token")
@@ -29,14 +33,49 @@ type GoogleVerifier struct {
 	allowedClientIDs []string
 	devMockAuth      bool
 	validator        *idtoken.Validator
+	configErr        error
 }
 
 type certDiagnosticsTransport struct {
-	base http.RoundTripper
+	base     http.RoundTripper
+	certsURL *url.URL
+}
+
+func parseGoogleCertsURL(raw string) (*url.URL, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid GOOGLE_CERTS_URL: %w", err)
+	}
+	if parsed.Scheme != "https" || parsed.Host == "" {
+		return nil, fmt.Errorf("invalid GOOGLE_CERTS_URL: must be an https URL with a host")
+	}
+	return parsed, nil
+}
+
+func extractHTMLTitle(body string) string {
+	lower := strings.ToLower(body)
+	start := strings.Index(lower, "<title>")
+	end := strings.Index(lower, "</title>")
+	if start == -1 || end == -1 || end <= start+7 {
+		return ""
+	}
+	title := strings.Join(strings.Fields(body[start+7:end]), " ")
+	if len(title) > 120 {
+		title = title[:120] + "..."
+	}
+	return title
 }
 
 func (t *certDiagnosticsTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	cloned := req.Clone(req.Context())
+	if t.certsURL != nil && cloned.URL.String() == defaultGoogleCertsURL {
+		target := *t.certsURL
+		cloned.URL = &target
+		cloned.Host = target.Host
+	}
 	if cloned.Header.Get("User-Agent") == "" {
 		cloned.Header.Set("User-Agent", "PGuard-Backend/1.0")
 	}
@@ -56,23 +95,38 @@ func (t *certDiagnosticsTransport) RoundTrip(req *http.Request) (*http.Response,
 		return resp, nil
 	}
 
-	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	_ = resp.Body.Close()
 
-	snippet := strings.Join(strings.Fields(string(bodyBytes)), " ")
-	if len(snippet) > 300 {
-		snippet = snippet[:300] + "..."
+	contentType := resp.Header.Get("Content-Type")
+	rawBody := string(bodyBytes)
+	isHTML := strings.Contains(strings.ToLower(contentType), "text/html") || strings.Contains(strings.ToLower(rawBody), "<html")
+
+	var detail string
+	if isHTML {
+		if title := extractHTMLTitle(rawBody); title != "" {
+			detail = fmt.Sprintf("html title=%q", title)
+		} else {
+			detail = "html response omitted"
+		}
+	} else {
+		detail = strings.Join(strings.Fields(rawBody), " ")
+		if len(detail) > 200 {
+			detail = detail[:200] + "..."
+		}
 	}
 
-	return nil, fmt.Errorf(
-		"unable to retrieve google certs from %s: status=%d server=%q via=%q content-type=%q body=%q",
+	log.Printf(
+		"WARN: google certs fetch failed: url=%s status=%d server=%q via=%q content-type=%q detail=%q",
 		cloned.URL.String(),
 		resp.StatusCode,
 		resp.Header.Get("Server"),
 		resp.Header.Get("Via"),
-		resp.Header.Get("Content-Type"),
-		snippet,
+		contentType,
+		detail,
 	)
+
+	return nil, fmt.Errorf("unable to retrieve google certs (status %d)", resp.StatusCode)
 }
 
 func (v *GoogleVerifier) validateIDToken(ctx context.Context, rawToken, audience string) (*idtoken.Payload, error) {
@@ -99,10 +153,14 @@ func NewGoogleVerifier() *GoogleVerifier {
 	}
 
 	devMockAuth := strings.EqualFold(cleanEnvValue(os.Getenv("DEV_MOCK_AUTH")), "true")
+	certsURL, configErr := parseGoogleCertsURL(cleanEnvValue(os.Getenv("GOOGLE_CERTS_URL")))
+	if configErr != nil {
+		log.Printf("ERROR: %v", configErr)
+	}
 
 	certClient := &http.Client{
 		Timeout:   10 * time.Second,
-		Transport: &certDiagnosticsTransport{base: http.DefaultTransport},
+		Transport: &certDiagnosticsTransport{base: http.DefaultTransport, certsURL: certsURL},
 	}
 	validator, _ := idtoken.NewValidator(context.Background(), option.WithHTTPClient(certClient))
 
@@ -110,6 +168,7 @@ func NewGoogleVerifier() *GoogleVerifier {
 		allowedClientIDs: clientIDs,
 		devMockAuth:      devMockAuth,
 		validator:        validator,
+		configErr:        configErr,
 	}
 }
 
@@ -140,6 +199,10 @@ func (v *GoogleVerifier) VerifyToken(ctx context.Context, rawToken string) (*Goo
 			Name:     name,
 			Picture:  "https://ui-avatars.com/api/?name=" + name,
 		}, nil
+	}
+
+	if v.configErr != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidGoogleToken, v.configErr)
 	}
 
 	var payload *idtoken.Payload
