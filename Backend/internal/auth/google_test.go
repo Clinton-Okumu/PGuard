@@ -40,9 +40,9 @@ func TestGoogleVerifier_VerifyToken(t *testing.T) {
 		assert.Equal(t, "Alice", payload.Name)
 	})
 
-	t.Run("strips quotes and whitespace from GOOGLE_CLIENT_IDS", func(t *testing.T) {
+	t.Run("strips quotes, backslashes, and whitespace from GOOGLE_CLIENT_IDS", func(t *testing.T) {
 		t.Setenv("DEV_MOCK_AUTH", `"true"`)
-		t.Setenv("GOOGLE_CLIENT_IDS", ` "client-a", 'client-b' `)
+		t.Setenv("GOOGLE_CLIENT_IDS", ` \"client-a\", 'client-b' `)
 		v := NewGoogleVerifier()
 
 		assert.Equal(t, []string{"client-a", "client-b"}, v.allowedClientIDs)

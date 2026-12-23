@@ -27,7 +27,7 @@ type GoogleVerifier struct {
 }
 
 func cleanEnvValue(val string) string {
-	return strings.Trim(strings.TrimSpace(val), `"'`)
+	return strings.Trim(strings.TrimSpace(val), "\"'\\")
 }
 
 func NewGoogleVerifier() *GoogleVerifier {
@@ -100,7 +100,11 @@ func (v *GoogleVerifier) VerifyToken(ctx context.Context, rawToken string) (*Goo
 			}
 		}
 		if !valid {
-			return nil, fmt.Errorf("%w: token audience does not match allowed client IDs (%v)", ErrInvalidGoogleToken, err)
+			aud := ""
+			if parsed, parseErr := idtoken.ParsePayload(rawToken); parseErr == nil {
+				aud = parsed.Audience
+			}
+			return nil, fmt.Errorf("%w: token audience %q does not match allowed client IDs %q (%v)", ErrInvalidGoogleToken, aud, v.allowedClientIDs, err)
 		}
 	}
 
