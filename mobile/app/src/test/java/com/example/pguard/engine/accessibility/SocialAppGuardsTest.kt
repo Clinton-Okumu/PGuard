@@ -103,7 +103,7 @@ class SocialAppGuardsTest {
             )
         )
 
-        // Must NOT false-trigger on unselected bottom tab or passive Home feed Shorts shelf cards
+        // Must NOT false-trigger on unselected bottom tab, focus-only tab, or passive Home feed Shorts shelf cards
         assertFalse(
             SocialAppGuards.isShortsNodeActive(
                 viewId = "com.google.android.youtube:id/pivot_shorts",
@@ -111,6 +111,16 @@ class SocialAppGuardsTest {
                 text = "Shorts",
                 isSelected = false,
                 isFocused = false,
+                parentSelected = false
+            )
+        )
+        assertFalse(
+            SocialAppGuards.isShortsNodeActive(
+                viewId = "com.google.android.youtube:id/pivot_shorts",
+                desc = "Shorts",
+                text = "Shorts",
+                isSelected = false,
+                isFocused = true,
                 parentSelected = false
             )
         )

@@ -51,14 +51,28 @@ object SocialAppGuards {
             val srcText = event.source?.text?.toString() ?: ""
             val srcId = event.source?.viewIdResourceName?.lowercase(Locale.ROOT) ?: ""
             val parentId = event.source?.parent?.viewIdResourceName?.lowercase(Locale.ROOT) ?: ""
-            val subtreeTexts = BrowserInspector.collectSubtreeTexts(event.source, maxDepth = 5, maxItems = 15)
 
-            if (isShortsClickTarget(desc) || isShortsClickTarget(text) ||
-                isShortsClickTarget(srcDesc) || isShortsClickTarget(srcText) ||
-                subtreeTexts.any { isShortsClickTarget(it) } ||
-                isShortsClickViewId(srcId) || isShortsClickViewId(parentId)
-            ) {
-                return true
+            if (eventType == AccessibilityEvent.TYPE_VIEW_SELECTED) {
+                if (isShortsIdentifier(desc) || isShortsIdentifier(text) ||
+                    isShortsIdentifier(srcDesc) || isShortsIdentifier(srcText) ||
+                    srcId.contains("pivot_shorts") || srcId.contains("reel_tab")
+                ) {
+                    return true
+                }
+            } else {
+                val subtreeTexts = BrowserInspector.collectSubtreeTexts(event.source, maxDepth = 5, maxItems = 15)
+                val isNavContainer = subtreeTexts.any { raw ->
+                    val lower = raw.trim().lowercase(Locale.ROOT)
+                    lower in NON_SHORTS_YOUTUBE_TABS
+                }
+
+                if (isShortsClickTarget(desc) || isShortsClickTarget(text) ||
+                    isShortsClickTarget(srcDesc) || isShortsClickTarget(srcText) ||
+                    (!isNavContainer && subtreeTexts.any { isShortsClickTarget(it) }) ||
+                    isShortsClickViewId(srcId) || isShortsClickViewId(parentId)
+                ) {
+                    return true
+                }
             }
         }
 
@@ -140,7 +154,6 @@ object SocialAppGuards {
 
         if (isShortsTabNode) {
             return isSelected ||
-                isFocused ||
                 parentSelected ||
                 lowerState.contains("selected") ||
                 lowerDesc.contains("selected")
@@ -236,20 +249,23 @@ object SocialAppGuards {
                 if (text.isNotBlank()) collectedTexts.add(text)
             }
             if (REGULAR_YOUTUBE_WATCH_VIEW_IDS.any { lowerId.contains(it) }) regularWatchViewPresent = true
-            val isSelected = node.isSelected || node.isChecked
+            val isSelected = isNodeSelectedOrChecked(node)
             val lowerDesc = desc.trim().lowercase(Locale.ROOT)
             val lowerText = text.trim().lowercase(Locale.ROOT)
             val lowerState = stateDesc.trim().lowercase(Locale.ROOT)
-            if ((isSelected || parentSelected || lowerState.contains("selected") || lowerDesc.contains("selected")) &&
-                (lowerText in NON_SHORTS_YOUTUBE_TABS ||
-                    lowerDesc in NON_SHORTS_YOUTUBE_TABS ||
-                    NON_SHORTS_YOUTUBE_TABS.any { tab -> lowerDesc.startsWith("$tab,") || lowerDesc.startsWith("$tab tab") })
+            val isNonShortsTabCandidate = lowerText in NON_SHORTS_YOUTUBE_TABS ||
+                lowerDesc in NON_SHORTS_YOUTUBE_TABS ||
+                NON_SHORTS_YOUTUBE_TABS.any { tab -> lowerDesc.startsWith("$tab,") || lowerDesc.startsWith("$tab tab") }
+            if (isNonShortsTabCandidate &&
+                (isSelected || lowerState.contains("selected") || lowerDesc.contains("selected") || parentSelected())
             ) nonShortsTabSelected = true
             if (ACTIVE_SHORTS_VIEW_IDS.any { lowerId.contains(it) }) {
                 if (reasons.size < 8) reasons.add("id=$viewId desc=${desc.take(60)} text=${text.take(60)}")
             }
-            if (isShortsNodeActive(viewId, desc, text, stateDesc, isSelected, node.isFocused, parentSelected)) {
-                if (reasons.size < 8) reasons.add("active=$viewId desc=${desc.take(60)} text=${text.take(60)} sel=$isSelected parentSel=$parentSelected focus=${node.isFocused}")
+            val isShortsTabCandidate = isShortsTabNodeCandidate(lowerId, lowerDesc, lowerText)
+            val pSel = isShortsTabCandidate && parentSelected()
+            if (isShortsNodeActive(viewId, desc, text, stateDesc, isSelected, node.isFocused, pSel)) {
+                if (reasons.size < 8) reasons.add("active=$viewId desc=${desc.take(60)} text=${text.take(60)} sel=$isSelected parentSel=$pSel focus=${node.isFocused}")
             }
             false
         }
@@ -261,7 +277,8 @@ object SocialAppGuards {
         val collectedTexts = ArrayList<String>(128)
         var nonShortsTabSelected = false
         var regularWatchViewPresent = false
-        val directMatch = bfsMatchesAny(roots) { node, viewId, desc, text, stateDesc, parentSelected ->
+        var directMatch = false
+        bfsMatchesAny(roots) { node, viewId, desc, text, stateDesc, parentSelected ->
             if (collectedTexts.size < 250) {
                 if (desc.isNotBlank()) collectedTexts.add(desc)
                 if (text.isNotBlank()) collectedTexts.add(text)
@@ -270,29 +287,45 @@ object SocialAppGuards {
             if (!regularWatchViewPresent && REGULAR_YOUTUBE_WATCH_VIEW_IDS.any { lowerId.contains(it) }) {
                 regularWatchViewPresent = true
             }
-            val isSelected = node.isSelected || node.isChecked
+            val isSelected = isNodeSelectedOrChecked(node)
             val lowerDesc = desc.trim().lowercase(Locale.ROOT)
             val lowerText = text.trim().lowercase(Locale.ROOT)
             val lowerState = stateDesc.trim().lowercase(Locale.ROOT)
-            if (!nonShortsTabSelected &&
-                (isSelected || parentSelected || lowerState.contains("selected") || lowerDesc.contains("selected")) &&
-                (lowerText in NON_SHORTS_YOUTUBE_TABS ||
+            if (!nonShortsTabSelected) {
+                val isNonShortsTabCandidate = lowerText in NON_SHORTS_YOUTUBE_TABS ||
                     lowerDesc in NON_SHORTS_YOUTUBE_TABS ||
-                    NON_SHORTS_YOUTUBE_TABS.any { tab -> lowerDesc.startsWith("$tab,") || lowerDesc.startsWith("$tab tab") })
-            ) {
-                nonShortsTabSelected = true
+                    NON_SHORTS_YOUTUBE_TABS.any { tab -> lowerDesc.startsWith("$tab,") || lowerDesc.startsWith("$tab tab") }
+                if (isNonShortsTabCandidate &&
+                    (isSelected || lowerState.contains("selected") || lowerDesc.contains("selected") || parentSelected())
+                ) {
+                    nonShortsTabSelected = true
+                }
             }
-            isShortsNodeActive(
-                viewId = viewId,
-                desc = desc,
-                text = text,
-                stateDesc = stateDesc,
-                isSelected = isSelected,
-                isFocused = node.isFocused,
-                parentSelected = parentSelected
-            )
+            if (!directMatch) {
+                val pSel = if (!isSelected && isShortsTabNodeCandidate(lowerId, lowerDesc, lowerText)) {
+                    parentSelected()
+                } else {
+                    false
+                }
+                if (isShortsNodeActive(
+                        viewId = viewId,
+                        desc = desc,
+                        text = text,
+                        stateDesc = stateDesc,
+                        isSelected = isSelected,
+                        isFocused = node.isFocused,
+                        parentSelected = pSel
+                    )
+                ) {
+                    directMatch = true
+                }
+            }
+            // Keep scanning when we see a direct match so a selected non-Shorts tab later in the
+            // hierarchy (e.g., Home/Subscriptions/You with a minimized video) prevents false blocks.
+            false
         }
-        return directMatch || (!nonShortsTabSelected && !regularWatchViewPresent && isShortsScreenSignature(collectedTexts))
+        if (nonShortsTabSelected) return false
+        return directMatch || (!regularWatchViewPresent && isShortsScreenSignature(collectedTexts))
     }
 
     fun isWhatsAppPackage(packageName: String): Boolean {
@@ -371,19 +404,23 @@ object SocialAppGuards {
             val lowerText = text.trim().lowercase(Locale.ROOT)
             val lowerDesc = desc.trim().lowercase(Locale.ROOT)
             val lowerState = stateDesc.trim().lowercase(Locale.ROOT)
-            val isTabSelected = node.isSelected || node.isFocused || parentSelected ||
-                lowerState.contains("selected") || lowerDesc.contains("selected")
 
             if (lowerId.contains("newsletter_") ||
                 lowerId.contains("channels_") ||
-                lowerId.contains("status_and_channels") ||
-                (lowerId.contains("updates_tab") && isTabSelected)
+                lowerId.contains("status_and_channels")
             ) {
                 true
             } else if (lowerText in CHANNEL_DIRECTORY_HEADERS || lowerDesc in CHANNEL_DIRECTORY_HEADERS) {
                 true
             } else {
-                (lowerText in UPDATES_TAB_LABELS || lowerDesc in UPDATES_TAB_LABELS) && isTabSelected
+                val isUpdatesTabCandidate = lowerId.contains("updates_tab") ||
+                    lowerText in UPDATES_TAB_LABELS ||
+                    lowerDesc in UPDATES_TAB_LABELS
+                isUpdatesTabCandidate && (
+                    node.isSelected || node.isFocused ||
+                        lowerState.contains("selected") || lowerDesc.contains("selected") ||
+                        parentSelected()
+                    )
             }
         }
     }
@@ -450,17 +487,32 @@ object SocialAppGuards {
         var matchedChannelNode = false
         var nonUpdatesTabSelected = false
         bfsMatchesAny(roots) { node, viewId, desc, text, stateDesc, parentSelected ->
-            if (isWhatsAppNonUpdatesTabSelected(
-                    viewId = viewId,
-                    desc = desc,
-                    text = text,
-                    stateDesc = stateDesc,
-                    isSelected = node.isSelected || node.isChecked,
-                    parentSelected = parentSelected
-                )
-            ) {
-                nonUpdatesTabSelected = true
-                return@bfsMatchesAny true
+            val lowerId = viewId.lowercase(Locale.ROOT)
+            val lowerDesc = desc.trim().lowercase(Locale.ROOT)
+            val lowerText = text.trim().lowercase(Locale.ROOT)
+            val isNonUpdatesCandidate = lowerId.contains("chats_tab") ||
+                lowerId.contains("calls_tab") ||
+                lowerId.contains("communities_tab") ||
+                lowerId.contains("conversations_tab") ||
+                lowerText in WHATSAPP_NON_UPDATES_TABS ||
+                lowerDesc in WHATSAPP_NON_UPDATES_TABS ||
+                WHATSAPP_NON_UPDATES_TABS.any { tab ->
+                    lowerDesc.startsWith("$tab,") || lowerDesc.startsWith("$tab tab")
+                }
+            if (isNonUpdatesCandidate) {
+                val selected = isNodeSelectedOrChecked(node)
+                if (isWhatsAppNonUpdatesTabSelected(
+                        viewId = viewId,
+                        desc = desc,
+                        text = text,
+                        stateDesc = stateDesc,
+                        isSelected = selected,
+                        parentSelected = if (!selected) parentSelected() else false
+                    )
+                ) {
+                    nonUpdatesTabSelected = true
+                    return@bfsMatchesAny true
+                }
             }
             if (isWhatsAppChannelNodeActive(viewId = viewId, desc = desc, text = text)) {
                 matchedChannelNode = true
@@ -595,6 +647,20 @@ object SocialAppGuards {
 
     fun isInstagramReelsActiveInHierarchy(roots: List<AccessibilityNodeInfo>): Boolean {
         return bfsMatchesAny(roots) { node, viewId, desc, text, stateDesc, parentSelected ->
+            val lowerId = viewId.lowercase(Locale.ROOT)
+            val lowerDesc = desc.trim().lowercase(Locale.ROOT)
+            val lowerText = text.trim().lowercase(Locale.ROOT)
+            val isTabCandidate = lowerId.contains("reels_tab") ||
+                lowerId.contains("clips_tab") ||
+                lowerDesc == "reels" ||
+                lowerDesc == "reels tab" ||
+                lowerDesc.startsWith("reels, ") ||
+                lowerText == "reels"
+            val pSel = if (isTabCandidate && !node.isSelected && !node.isFocused) {
+                parentSelected()
+            } else {
+                false
+            }
             isInstagramReelsNodeActive(
                 viewId = viewId,
                 desc = desc,
@@ -602,9 +668,25 @@ object SocialAppGuards {
                 isSelected = node.isSelected,
                 isFocused = node.isFocused,
                 stateDesc = stateDesc,
-                parentSelected = parentSelected
+                parentSelected = pSel
             )
         }
+    }
+
+    private fun isShortsTabNodeCandidate(lowerId: String, lowerDesc: String, lowerText: String): Boolean {
+        return lowerDesc == "shorts" ||
+            lowerDesc == "cortos" ||
+            lowerDesc == "shorts tab" ||
+            lowerDesc.startsWith("shorts, ") ||
+            lowerText == "shorts" ||
+            lowerText == "cortos" ||
+            lowerId.contains("pivot_shorts") ||
+            lowerId.contains("reel_tab")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isNodeSelectedOrChecked(node: AccessibilityNodeInfo): Boolean {
+        return node.isSelected || node.isChecked
     }
 
     private inline fun bfsMatchesAny(
@@ -615,7 +697,7 @@ object SocialAppGuards {
             desc: String,
             text: String,
             stateDesc: String,
-            parentSelected: Boolean
+            parentSelected: () -> Boolean
         ) -> Boolean
     ): Boolean {
         if (roots.isEmpty()) return false
@@ -663,11 +745,19 @@ object SocialAppGuards {
                 } else {
                     ""
                 }
-                val parentSelected = try {
-                    val p = node.parent
-                    (p?.isSelected == true) || (p?.isChecked == true) || (p?.parent?.isSelected == true)
-                } catch (_: Exception) {
-                    false
+                var parentSelectedComputed = false
+                var parentSelectedValue = false
+                val parentSelected: () -> Boolean = {
+                    if (!parentSelectedComputed) {
+                        parentSelectedComputed = true
+                        parentSelectedValue = try {
+                            val p = node.parent
+                            p != null && isNodeSelectedOrChecked(p)
+                        } catch (_: Exception) {
+                            false
+                        }
+                    }
+                    parentSelectedValue
                 }
 
                 if (predicate(node, viewId, desc, text, stateDesc, parentSelected)) {

@@ -37,11 +37,12 @@ class PGuardAccessibilityService : AccessibilityService() {
         private const val WHATSAPP_COOLDOWN_MS = 1200L
         private const val INSTAGRAM_COOLDOWN_MS = 1200L
         private const val TIKTOK_COOLDOWN_MS = 1500L
-        private const val DEEP_SCAN_THROTTLE_MS = 700L
-        private const val IN_APP_ADULT_SCAN_THROTTLE_MS = 750L
-        private const val SOCIAL_SCAN_THROTTLE_MS = 500L
-        private const val IN_APP_SETTLE_DELAY_MS = 900L
-        private const val SOCIAL_SETTLE_DELAY_MS = 550L
+        private const val DEEP_SCAN_THROTTLE_MS = 1200L
+        private const val IN_APP_ADULT_SCAN_THROTTLE_MS = 1500L
+        private const val SOCIAL_SCAN_THROTTLE_MS = 1200L
+        private const val TAMPER_SCAN_THROTTLE_MS = 450L
+        private const val IN_APP_SETTLE_DELAY_MS = 1200L
+        private const val SOCIAL_SETTLE_DELAY_MS = 900L
         private const val TAMPER_SETTLE_DELAY_MS = 250L
         private const val BROWSER_SETTLE_DELAY_FAST_MS = 900L
         private const val BROWSER_SETTLE_DELAY_SLOW_MS = 2000L
@@ -244,6 +245,7 @@ class PGuardAccessibilityService : AccessibilityService() {
     private var lastInAppAdultScanMs: Long = 0L
     private var lastVpnWatchdogCheckMs: Long = 0L
     private var lastSocialHierarchyScanMs: Long = 0L
+    private var lastTamperHierarchyScanMs: Long = 0L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingInAppScanRunnable: Runnable? = null
@@ -281,10 +283,10 @@ class PGuardAccessibilityService : AccessibilityService() {
 
         val info = serviceInfo ?: android.accessibilityservice.AccessibilityServiceInfo()
         info.flags = info.flags or
-            android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY or
             android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
             android.accessibilityservice.AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
             android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        info.notificationTimeout = 450L
         serviceInfo = info
 
         try {
@@ -1242,6 +1244,11 @@ class PGuardAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastShortsBlockedTimestamp < SHORTS_COOLDOWN_MS) return false
 
+        val activePkg = rootInActiveWindow?.packageName?.toString()
+        if (activePkg != null && !activePkg.equals(packageName, ignoreCase = true)) {
+            return false
+        }
+
         if (SocialAppGuards.isYouTubeShortsEventMatch(event)) {
             Log.w(TAG, "Shorts event match: ${describeShortsEvent(event)}")
             triggerShortsBlock(packageName)
@@ -1249,18 +1256,16 @@ class PGuardAccessibilityService : AccessibilityService() {
         }
 
         val eventType = event.eventType
-        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
-            eventType == AccessibilityEvent.TYPE_VIEW_SELECTED ||
-            eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED
-        ) {
-            scheduleSettleSocialScan(packageName)
-        }
-
         val waitMs = socialScanRemainingDelayMs(now)
         if (waitMs > 0L) {
             scheduleTrailingSocialScan(packageName, waitMs)
             return false
+        }
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_SELECTED
+        ) {
+            scheduleSettleSocialScan(packageName)
         }
         pendingSocialScanRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingSocialScanRunnable = null
@@ -1679,24 +1684,43 @@ class PGuardAccessibilityService : AccessibilityService() {
     private fun inspectTamperAndUninstall(event: AccessibilityEvent): Boolean {
         if (!isUninstallProtectionEnabled) return false
         val pkg = event.packageName?.toString() ?: return false
+        val eventType = event.eventType
+        val isLauncher = AntiTamperGuard.isLauncherPackage(pkg)
+
+        // Home screen widgets, animations, and page swipes emit constant content/scroll events.
+        // Only inspect launcher hierarchies on window changes or explicit user click/selection.
+        if (isLauncher &&
+            eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_VIEW_CLICKED &&
+            eventType != AccessibilityEvent.TYPE_VIEW_SELECTED
+        ) {
+            return false
+        }
+
         val source = event.source
         val eventTexts = buildList {
             event.text.forEach { if (!it.isNullOrBlank()) add(it.toString()) }
             event.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { add(it) }
             source?.text?.toString()?.takeIf { it.isNotBlank() }?.let { add(it) }
             source?.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { add(it) }
-            if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
                 addAll(BrowserInspector.collectSubtreeTexts(source, maxDepth = 6, maxItems = 25))
             }
         }.distinct()
 
-        val roots = findAllAppRootNodes(event, pkg)
-
-        if (AntiTamperGuard.isLauncherPackage(pkg)) {
+        if (isLauncher) {
             if (AntiTamperGuard.shouldBlockLauncherUninstall(applicationContext.packageName, eventTexts)) {
                 triggerUninstallBlock()
                 return true
             }
+            val now = System.currentTimeMillis()
+            if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                (now - lastTamperHierarchyScanMs) < TAMPER_SCAN_THROTTLE_MS
+            ) {
+                return false
+            }
+            lastTamperHierarchyScanMs = now
+            val roots = findAllAppRootNodes(event, pkg)
             for (winRoot in roots) {
                 val winTexts = BrowserInspector.collectVisibleWindowContent(
                     roots = listOf(winRoot),
@@ -1711,6 +1735,28 @@ class PGuardAccessibilityService : AccessibilityService() {
             return false
         }
 
+        val now = System.currentTimeMillis()
+        val isImmediateEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_VIEW_CLICKED
+        if (!isImmediateEvent && (now - lastTamperHierarchyScanMs) < TAMPER_SCAN_THROTTLE_MS) {
+            if (eventTexts.isNotEmpty() &&
+                AntiTamperGuard.shouldBlockTamper(
+                    pkg = pkg,
+                    roots = emptyList(),
+                    appPackageName = applicationContext.packageName,
+                    isAccessibilityServiceRunning = true,
+                    extraTexts = eventTexts
+                )
+            ) {
+                triggerUninstallBlock()
+                return true
+            }
+            return false
+        }
+        lastTamperHierarchyScanMs = now
+
+        val roots = findAllAppRootNodes(event, pkg)
+
         if ((roots.isNotEmpty() || eventTexts.isNotEmpty()) &&
             AntiTamperGuard.shouldBlockTamper(
                 pkg = pkg,
@@ -1724,7 +1770,7 @@ class PGuardAccessibilityService : AccessibilityService() {
             return true
         }
 
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             scheduleTamperSettleCheck(pkg)
         }
         return false
