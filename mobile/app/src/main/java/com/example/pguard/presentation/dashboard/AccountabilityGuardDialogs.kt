@@ -58,6 +58,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
@@ -142,7 +143,7 @@ fun AccountabilityModeSelectionDialog(
                     Triple(
                         AccountabilityMode.SELF,
                         "Myself (Typing Challenge)",
-                        "Type a uniquely randomized commitment phrase within 60 seconds."
+                        "Type a uniquely randomized commitment phrase within 2 minutes."
                     ),
                     Triple(
                         AccountabilityMode.TIME_DELAY,
@@ -235,15 +236,17 @@ fun TypingChallengeDialog(
     onSuccess: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val typingChallengeSeconds = 120
+
     var targetText by remember { mutableStateOf(TypingChallengeEngine.generateChallenge()) }
     var inputValue by remember { mutableStateOf(TextFieldValue("")) }
     var pasteBlockedWarning by remember { mutableStateOf(false) }
-    var secondsLeft by remember { mutableIntStateOf(60) }
+    var secondsLeft by remember { mutableIntStateOf(typingChallengeSeconds) }
     var isExpired by remember { mutableStateOf(false) }
     var attemptNonce by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(attemptNonce) {
-        secondsLeft = 60
+        secondsLeft = typingChallengeSeconds
         isExpired = false
         while (secondsLeft > 0) {
             delay(1000L)
@@ -324,7 +327,7 @@ fun TypingChallengeDialog(
 
                 Spacer(modifier = Modifier.height(8.dp))
                 LinearProgressIndicator(
-                    progress = { secondsLeft / 60f },
+                    progress = { secondsLeft / typingChallengeSeconds.toFloat() },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)
@@ -336,13 +339,13 @@ fun TypingChallengeDialog(
                 Spacer(modifier = Modifier.height(14.dp))
                 val challengePrompt = when {
                     targetFeatureTitle.startsWith("Change", ignoreCase = true) ->
-                        "To change your accountability mode, accurately type the phrase and code below within 60 seconds:"
+                        "To change your accountability mode, accurately type the phrase and code below within 2 minutes:"
                     targetFeatureTitle.startsWith("Remove", ignoreCase = true) ->
-                        "To remove your accountability partner, accurately type the phrase and code below within 60 seconds:"
+                        "To remove your accountability partner, accurately type the phrase and code below within 2 minutes:"
                     targetFeatureTitle.equals("Log Out", ignoreCase = true) ->
-                        "To log out of your account, accurately type the phrase and code below within 60 seconds:"
+                        "To log out of your account, accurately type the phrase and code below within 2 minutes:"
                     else ->
-                        "To turn off $targetFeatureTitle, accurately type the phrase and code below within 60 seconds:"
+                        "To turn off $targetFeatureTitle, accurately type the phrase and code below within 2 minutes:"
                 }
                 Text(
                     text = challengePrompt,
@@ -372,12 +375,16 @@ fun TypingChallengeDialog(
                         value = inputValue,
                         onValueChange = { candidate ->
                             if (!isExpired) {
-                                val result = TypingChallengeEngine.sanitizeTypedInput(inputValue.text, candidate.text)
+                                val result = TypingChallengeEngine.sanitizeTypedInput(
+                                    previous = inputValue.text,
+                                    candidate = candidate.text,
+                                    hadComposition = inputValue.composition != null || candidate.composition != null
+                                )
                                 if (result.pasteBlocked) {
                                     inputValue = inputValue.copy(composition = null)
                                     pasteBlockedWarning = true
                                 } else {
-                                    inputValue = candidate
+                                    inputValue = candidate.copy(text = result.acceptedText)
                                     pasteBlockedWarning = false
                                 }
                             }
@@ -391,7 +398,8 @@ fun TypingChallengeDialog(
                         },
                         keyboardOptions = KeyboardOptions(
                             autoCorrectEnabled = false,
-                            keyboardType = KeyboardType.Text
+                            keyboardType = KeyboardType.Ascii,
+                            capitalization = KeyboardCapitalization.None
                         ),
                         isError = matchState.firstMismatchIndex != null || pasteBlockedWarning,
                         modifier = Modifier.fillMaxWidth(),

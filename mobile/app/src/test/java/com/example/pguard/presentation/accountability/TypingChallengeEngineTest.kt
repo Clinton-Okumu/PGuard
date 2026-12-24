@@ -46,12 +46,34 @@ class TypingChallengeEngineTest {
         assertFalse(imeAutocorrect.pasteBlocked)
         assertEquals("I understand ", imeAutocorrect.acceptedText)
 
-        // Multi-word paste is rejected
-        val pastedTwoWords = TypingChallengeEngine.sanitizeTypedInput("", "I choose")
+        // Multi-word paste burst is rejected
+        val pastedTwoWords = TypingChallengeEngine.sanitizeTypedInput(
+            "",
+            "I choose my long term goals over temporary impulse"
+        )
         assertTrue(pastedTwoWords.pasteBlocked)
         assertEquals("", pastedTwoWords.acceptedText)
 
-        // Selection-replacement paste burst is also rejected
+        // Fast typing batch spanning a space is accepted (e.g. Xiaomi/Gboard batched input)
+        val fastBatch = TypingChallengeEngine.sanitizeTypedInput("I", "I choos")
+        assertFalse(fastBatch.pasteBlocked)
+        assertEquals("I choos", fastBatch.acceptedText)
+
+        // IME autocorrect replacing a composing word is accepted
+        val composingAutocorrect = TypingChallengeEngine.sanitizeTypedInput(
+            "I recieve",
+            "I receive",
+            hadComposition = true
+        )
+        assertFalse(composingAutocorrect.pasteBlocked)
+        assertEquals("I receive", composingAutocorrect.acceptedText)
+
+        // Non-breaking spaces inserted by some keyboards are normalized
+        val nbsp = TypingChallengeEngine.sanitizeTypedInput("I", "I\u00A0choose")
+        assertFalse(nbsp.pasteBlocked)
+        assertEquals("I choose", nbsp.acceptedText)
+
+        // Selection-replacement paste burst is also rejected when not composing
         val replaced = TypingChallengeEngine.sanitizeTypedInput(
             "abcdefghij",
             "xyzzzzzzzz"
@@ -81,5 +103,10 @@ class TypingChallengeEngineTest {
         assertEquals(3, overtyped.matchedCount)
         assertEquals(3, overtyped.firstMismatchIndex)
         assertFalse(overtyped.isComplete)
+
+        // Case and non-breaking spaces should not trap mobile keyboard input
+        val caseInsensitive = TypingChallengeEngine.evaluatePrefix("Stay strong [AB23]", "stay STRONG\u00A0[ab23]")
+        assertTrue(caseInsensitive.isComplete)
+        assertNull(caseInsensitive.firstMismatchIndex)
     }
 }

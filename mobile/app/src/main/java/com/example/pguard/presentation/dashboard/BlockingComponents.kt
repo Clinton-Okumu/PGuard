@@ -203,7 +203,7 @@ internal fun AccountabilityCard(
             partnerStatus.startsWith("Pending") -> "$partnerStatus (awaiting confirmation)"
             else -> "No partner linked yet. Tap Invite to add an accountability partner."
         }
-        AccountabilityMode.SELF -> "60-second randomized typing challenge required to turn off blocks."
+        AccountabilityMode.SELF -> "2-minute randomized typing challenge required to turn off blocks."
         AccountabilityMode.TIME_DELAY -> "24-hour waiting delay required to turn off blocks."
     }
 

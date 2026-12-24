@@ -6,7 +6,8 @@ import kotlin.random.Random
  * Pure-Kotlin generator and anti-paste evaluator for the "Myself" typing commitment challenge.
  *
  * Appends a unique 4-character confirmation code to each randomized phrase so pre-saved
- * clipboard snippets cannot be reused, and blocks bulk paste insertions.
+ * clipboard snippets cannot be reused, and blocks bulk paste insertions while allowing
+ * normal IME composition, autocorrect, glide typing, and fast keystroke batching.
  */
 object TypingChallengeEngine {
 
@@ -27,7 +28,7 @@ object TypingChallengeEngine {
 
     private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private const val CODE_LENGTH = 4
-    private const val MAX_SINGLE_WORD_INSERTION = 16
+    private const val MAX_SINGLE_EDIT_INSERTION = 24
     private const val BULK_REPLACE_MIN_REMOVED = 4
     private const val BULK_REPLACE_MIN_INSERTED = 6
 
@@ -53,46 +54,54 @@ object TypingChallengeEngine {
     }
 
     /**
-     * Allows normal typing, fast keystroke batching, IME composing/autocorrect, single-word
-     * glide/suggestion commits, and deletions while rejecting multi-word clipboard pastes
-     * and bulk replacement bursts.
+     * Allows normal typing, fast keystroke batching (including whitespace that arrives with
+     * batched input), IME composing/autocorrect, glide/suggestion commits, and deletions while
+     * rejecting clipboard paste bursts. When an IME composition is active, word replacements are
+     * never treated as a paste because keyboards replace whole composing words on autocorrect.
      */
-    fun sanitizeTypedInput(previous: String, candidate: String): TypingInputResult {
-        if (candidate == previous) {
+    fun sanitizeTypedInput(
+        previous: String,
+        candidate: String,
+        hadComposition: Boolean = false
+    ): TypingInputResult {
+        val normalizedCandidate = normalizeTypedText(candidate)
+        if (normalizedCandidate == previous) {
             return TypingInputResult(acceptedText = previous, pasteBlocked = false)
         }
 
-        val minLen = minOf(previous.length, candidate.length)
+        val minLen = minOf(previous.length, normalizedCandidate.length)
         var prefix = 0
-        while (prefix < minLen && previous[prefix] == candidate[prefix]) {
+        while (prefix < minLen && previous[prefix] == normalizedCandidate[prefix]) {
             prefix++
         }
 
         var suffix = 0
         while (
             suffix < (previous.length - prefix) &&
-            suffix < (candidate.length - prefix) &&
-            previous[previous.length - 1 - suffix] == candidate[candidate.length - 1 - suffix]
+            suffix < (normalizedCandidate.length - prefix) &&
+            previous[previous.length - 1 - suffix] == normalizedCandidate[normalizedCandidate.length - 1 - suffix]
         ) {
             suffix++
         }
 
-        val inserted = candidate.substring(prefix, candidate.length - suffix)
+        val inserted = normalizedCandidate.substring(prefix, normalizedCandidate.length - suffix)
         val removedLen = previous.length - prefix - suffix
-        val hasInternalWhitespace = inserted.trim().any { it.isWhitespace() }
-        val isBulkReplacement = removedLen >= BULK_REPLACE_MIN_REMOVED &&
+        val isBulkReplacement = !hadComposition &&
+            removedLen >= BULK_REPLACE_MIN_REMOVED &&
             inserted.length >= BULK_REPLACE_MIN_INSERTED
 
-        if (hasInternalWhitespace || inserted.length > MAX_SINGLE_WORD_INSERTION || isBulkReplacement) {
+        if (inserted.length > MAX_SINGLE_EDIT_INSERTION || isBulkReplacement) {
             return TypingInputResult(acceptedText = previous, pasteBlocked = true)
         }
-        return TypingInputResult(acceptedText = candidate, pasteBlocked = false)
+        return TypingInputResult(acceptedText = normalizedCandidate, pasteBlocked = false)
     }
 
     fun evaluatePrefix(target: String, input: String): PrefixMatchState {
-        val overlap = minOf(target.length, input.length)
+        val normalizedTarget = normalizeTypedText(target)
+        val normalizedInput = normalizeTypedText(input)
+        val overlap = minOf(normalizedTarget.length, normalizedInput.length)
         for (i in 0 until overlap) {
-            if (target[i] != input[i]) {
+            if (!normalizedTarget[i].equals(normalizedInput[i], ignoreCase = true)) {
                 return PrefixMatchState(
                     matchedCount = i,
                     firstMismatchIndex = i,
@@ -100,17 +109,31 @@ object TypingChallengeEngine {
                 )
             }
         }
-        if (input.length > target.length) {
+        if (normalizedInput.length > normalizedTarget.length) {
             return PrefixMatchState(
-                matchedCount = target.length,
-                firstMismatchIndex = target.length,
+                matchedCount = normalizedTarget.length,
+                firstMismatchIndex = normalizedTarget.length,
                 isComplete = false
             )
         }
         return PrefixMatchState(
             matchedCount = overlap,
             firstMismatchIndex = null,
-            isComplete = input == target
+            isComplete = normalizedInput.length == normalizedTarget.length
         )
+    }
+
+    private fun normalizeTypedText(raw: String): String {
+        if (raw.none { it == '\u00A0' || it == '\u202F' }) return raw
+        return buildString(raw.length) {
+            for (ch in raw) {
+                append(
+                    when (ch) {
+                        '\u00A0', '\u202F' -> ' '
+                        else -> ch
+                    }
+                )
+            }
+        }
     }
 }

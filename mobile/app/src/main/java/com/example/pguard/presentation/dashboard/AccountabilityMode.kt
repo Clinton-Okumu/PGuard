@@ -18,7 +18,7 @@ enum class AccountabilityMode(
     SELF(
         code = "self",
         title = "Myself (Typing Challenge)",
-        subtitle = "Type a focus commitment within a 60-second timer to turn off features."
+        subtitle = "Type a focus commitment within a 2-minute timer to turn off features."
     ),
     TIME_DELAY(
         code = "time_delay",

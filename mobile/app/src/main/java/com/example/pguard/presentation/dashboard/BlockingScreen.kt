@@ -421,7 +421,7 @@ internal fun BlockingScreenContent(
                     onInfoClick = {
                         callbacks.onInfo(
                             "Accountability Guard",
-                            "Choose friction mode before turning off protection:\n\n• Friend: Partner must approve via email code and receives tamper/SOS security alerts.\n• Myself: 60-second randomized typing challenge (copy/paste disabled).\n• 24h Time Delay: Server-backed 24-hour cooling-off period."
+                            "Choose friction mode before turning off protection:\n\n• Friend: Partner must approve via email code and receives tamper/SOS security alerts.\n• Myself: 2-minute randomized typing challenge (copy/paste disabled).\n• 24h Time Delay: Server-backed 24-hour cooling-off period."
                         )
                     }
                 )
