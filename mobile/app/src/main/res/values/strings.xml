@@ -9,4 +9,8 @@
     <string name="vpn_notification_channel_desc">Local on-device DNS filtering to block adult and custom domains across browsers and in-app WebViews.</string>
     <string name="vpn_notification_title">PGuard DNS Shield Active</string>
     <string name="vpn_notification_text">Filtering adult and blocked domains locally across all apps.</string>
+    <string name="protection_paused_channel_name">Protection Status</string>
+    <string name="protection_paused_channel_desc">Alerts when PGuard protection is paused and needs accessibility to be re-enabled.</string>
+    <string name="protection_paused_title">PGuard protection is paused</string>
+    <string name="protection_paused_text">Accessibility service was turned off (often by MIUI/HyperOS cache cleaning or force-stop). Tap to re-enable it.</string>
 </resources>

@@ -278,6 +278,7 @@ class PGuardAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         _isRunning.value = true
+        ProtectionStatusNotifier.cancel(this)
         loadSettings(this)
         FocusModeManager.init(this)
 
@@ -874,6 +875,36 @@ class PGuardAccessibilityService : AccessibilityService() {
         mainHandler.postDelayed(runnable, delayMs)
     }
 
+    /**
+     * Returns the single foreground window root for [packageName], or null if that package is
+     * not the actual foreground app. Avoids scanning stale/background windows (e.g. a minimized
+     * YouTube Shorts window while PGuard or the launcher is in front).
+     */
+    private fun findForegroundRootForPackage(packageName: String): AccessibilityNodeInfo? {
+        rootInActiveWindow?.let { active ->
+            val activePkg = active.packageName?.toString()
+            return if (activePkg == null || activePkg.equals(packageName, ignoreCase = true)) {
+                active
+            } else {
+                null
+            }
+        }
+        try {
+            for (window in windows) {
+                if (!window.isActive && !window.isFocused) continue
+                val wRoot = window.root ?: continue
+                val wPkg = wRoot.packageName?.toString()
+                if (wPkg == null || wPkg.equals(packageName, ignoreCase = true)) {
+                    return wRoot
+                }
+            }
+        } catch (_: Exception) {}
+        return null
+    }
+
+    private fun isPackageForeground(packageName: String): Boolean =
+        findForegroundRootForPackage(packageName) != null
+
     private fun findAllAppRootNodes(
         event: AccessibilityEvent?,
         packageName: String
@@ -1198,11 +1229,10 @@ class PGuardAccessibilityService : AccessibilityService() {
 
     private fun runSocialGuardHierarchyScan(packageName: String, event: AccessibilityEvent?): Boolean {
         if (overlayManager.isOverlayCurrentlyAttached()) return false
-        val activePkg = rootInActiveWindow?.packageName?.toString()
-        if (activePkg != null && !activePkg.equals(packageName, ignoreCase = true)) return false
+        val foregroundRoot = findForegroundRootForPackage(packageName) ?: return false
 
         lastSocialHierarchyScanMs = System.currentTimeMillis()
-        val roots = findAllAppRootNodes(event, packageName)
+        val roots = listOf(foregroundRoot)
         if (roots.isEmpty()) return false
 
         if (isShortsBlockingEnabled &&
@@ -1244,8 +1274,7 @@ class PGuardAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastShortsBlockedTimestamp < SHORTS_COOLDOWN_MS) return false
 
-        val activePkg = rootInActiveWindow?.packageName?.toString()
-        if (activePkg != null && !activePkg.equals(packageName, ignoreCase = true)) {
+        if (!isPackageForeground(packageName)) {
             return false
         }
 
@@ -1344,6 +1373,7 @@ class PGuardAccessibilityService : AccessibilityService() {
         if (!isWhatsAppChannelsBlockingEnabled || isScopeSuppressed("whatsapp:$packageName")) return false
         val now = System.currentTimeMillis()
         if (now - lastWhatsAppBlockedTimestamp < WHATSAPP_COOLDOWN_MS) return false
+        if (!isPackageForeground(packageName)) return false
 
         val roots = findAllAppRootNodes(event, packageName)
         if (SocialAppGuards.isWhatsAppChannelClickMatch(event, roots)) {
@@ -1469,6 +1499,7 @@ class PGuardAccessibilityService : AccessibilityService() {
         if (!isInstagramReelsBlockingEnabled || isScopeSuppressed("instagram:$packageName")) return false
         val now = System.currentTimeMillis()
         if (now - lastInstagramBlockedTimestamp < INSTAGRAM_COOLDOWN_MS) return false
+        if (!isPackageForeground(packageName)) return false
 
         if (SocialAppGuards.isInstagramReelsEventMatch(event)) {
             triggerInstagramReelsBlock(packageName)
@@ -1849,6 +1880,7 @@ class PGuardAccessibilityService : AccessibilityService() {
         _isRunning.value = false
         cancelPendingScans()
         overlayManager.hideAll()
+        ProtectionStatusNotifier.notifyProtectionPaused(applicationContext)
         if (isUninstallProtectionEnabled) {
             SecurityAlertReporter.reportIfPartnerLinked(
                 applicationContext,

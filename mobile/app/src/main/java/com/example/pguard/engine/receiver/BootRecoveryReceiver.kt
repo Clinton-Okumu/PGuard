@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.VpnService
 import android.util.Log
 import com.example.pguard.engine.accessibility.BlockingPreferences
+import com.example.pguard.engine.accessibility.PGuardAccessibilityService
+import com.example.pguard.engine.accessibility.ProtectionStatusNotifier
 import com.example.pguard.engine.accountability.TimeDelayNotificationScheduler
 import com.example.pguard.engine.vpn.PGuardVpnService
 import com.example.pguard.presentation.dashboard.targetDisplayName
@@ -34,6 +36,10 @@ class BootRecoveryReceiver : BroadcastReceiver() {
         try {
             BlockingPreferences.loadSettings(appContext)
             FocusModeManager.init(appContext)
+
+            if (!PGuardAccessibilityService.isEnabled(appContext)) {
+                ProtectionStatusNotifier.notifyProtectionPaused(appContext)
+            }
 
             if (BlockingPreferences.isDnsVpnEnabled &&
                 !PGuardVpnService.isRunning.value &&
