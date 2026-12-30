@@ -37,6 +37,12 @@ func (m *mockUserStore) GetUserByGoogleID(googleID string) (*store.User, error) 
 func (m *mockUserStore) UpdateUser(user *store.User) error {
 	return nil
 }
+func (m *mockUserStore) IncrementTokenVersion(userID uint) error {
+	if m.user != nil && m.user.ID == userID {
+		m.user.TokenVersion++
+	}
+	return nil
+}
 
 func TestUserMiddleware(t *testing.T) {
 	t.Setenv("JWT_SECRET", "test-secret-key-min-32-chars-long")
@@ -67,7 +73,7 @@ func TestUserMiddleware(t *testing.T) {
 	})
 
 	t.Run("valid token sets authenticated user in context", func(t *testing.T) {
-		accessToken, _, err := tokenService.GenerateAccessToken(testUser.ID, testUser.Email)
+		accessToken, _, err := tokenService.GenerateAccessToken(testUser.ID, testUser.Email, testUser.TokenVersion)
 		require.NoError(t, err)
 
 		req := httptest.NewRequest(http.MethodGet, "/test", nil)

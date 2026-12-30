@@ -8,14 +8,15 @@ import (
 )
 
 type User struct {
-	ID          uint      `gorm:"primaryKey" json:"id"`
-	GoogleID    string    `gorm:"uniqueIndex;not null" json:"-"`
-	Email       string    `gorm:"uniqueIndex;not null" json:"email"`
-	DisplayName string    `json:"display_name"`
-	AvatarURL   string    `json:"avatar_url"`
-	CreatedAt   time.Time `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt   time.Time `gorm:"autoUpdateTime" json:"updated_at"`
-	LastLoginAt time.Time `json:"last_login_at"`
+	ID           uint      `gorm:"primaryKey" json:"id"`
+	GoogleID     string    `gorm:"uniqueIndex;not null" json:"-"`
+	Email        string    `gorm:"uniqueIndex;not null" json:"email"`
+	DisplayName  string    `json:"display_name"`
+	AvatarURL    string    `json:"avatar_url"`
+	TokenVersion int       `gorm:"default:0;not null" json:"-"`
+	CreatedAt    time.Time `gorm:"autoCreateTime" json:"created_at"`
+	UpdatedAt    time.Time `gorm:"autoUpdateTime" json:"updated_at"`
+	LastLoginAt  time.Time `json:"last_login_at"`
 }
 
 var AnonymousUser = &User{}
@@ -30,6 +31,7 @@ type UserStore interface {
 	GetUserByEmail(email string) (*User, error)
 	GetUserByGoogleID(googleID string) (*User, error)
 	UpdateUser(user *User) error
+	IncrementTokenVersion(userID uint) error
 }
 
 type PostgresUserStore struct {
@@ -132,4 +134,10 @@ func (s *PostgresUserStore) GetUserByGoogleID(googleID string) (*User, error) {
 
 func (s *PostgresUserStore) UpdateUser(user *User) error {
 	return s.db.Save(user).Error
+}
+
+func (s *PostgresUserStore) IncrementTokenVersion(userID uint) error {
+	return s.db.Model(&User{}).
+		Where("id = ?", userID).
+		UpdateColumn("token_version", gorm.Expr("token_version + 1")).Error
 }

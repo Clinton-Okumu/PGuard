@@ -34,7 +34,7 @@ class AuthDataStore(private val context: Context) {
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { preferences ->
-            preferences[PreferencesKeys.ACCESS_TOKEN]
+            TokenCipher.decrypt(preferences[PreferencesKeys.ACCESS_TOKEN])
         }
 
     val refreshTokenFlow: Flow<String?> = dataStore.data
@@ -42,7 +42,7 @@ class AuthDataStore(private val context: Context) {
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { preferences ->
-            preferences[PreferencesKeys.REFRESH_TOKEN]
+            TokenCipher.decrypt(preferences[PreferencesKeys.REFRESH_TOKEN])
         }
 
     val isLoggedInFlow: Flow<Boolean> = dataStore.data
@@ -50,7 +50,7 @@ class AuthDataStore(private val context: Context) {
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
         .map { preferences ->
-            !preferences[PreferencesKeys.ACCESS_TOKEN].isNullOrBlank()
+            !TokenCipher.decrypt(preferences[PreferencesKeys.ACCESS_TOKEN]).isNullOrBlank()
         }
 
     val userFlow: Flow<UserDto?> = dataStore.data
@@ -74,8 +74,8 @@ class AuthDataStore(private val context: Context) {
         user: UserDto
     ) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.ACCESS_TOKEN] = accessToken
-            preferences[PreferencesKeys.REFRESH_TOKEN] = refreshToken
+            TokenCipher.encrypt(accessToken)?.let { preferences[PreferencesKeys.ACCESS_TOKEN] = it }
+            TokenCipher.encrypt(refreshToken)?.let { preferences[PreferencesKeys.REFRESH_TOKEN] = it }
             preferences[PreferencesKeys.USER_ID] = user.id
             preferences[PreferencesKeys.USER_EMAIL] = user.email
             user.displayName?.let { preferences[PreferencesKeys.USER_DISPLAY_NAME] = it }
@@ -85,8 +85,8 @@ class AuthDataStore(private val context: Context) {
 
     suspend fun updateTokens(accessToken: String, refreshToken: String) {
         dataStore.edit { preferences ->
-            preferences[PreferencesKeys.ACCESS_TOKEN] = accessToken
-            preferences[PreferencesKeys.REFRESH_TOKEN] = refreshToken
+            TokenCipher.encrypt(accessToken)?.let { preferences[PreferencesKeys.ACCESS_TOKEN] = it }
+            TokenCipher.encrypt(refreshToken)?.let { preferences[PreferencesKeys.REFRESH_TOKEN] = it }
         }
     }
 

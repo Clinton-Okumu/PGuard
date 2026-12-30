@@ -59,6 +59,10 @@ func (um *UserMiddleware) Authenticate(next http.Handler) http.Handler {
 			_ = utils.WriteJSON(w, http.StatusUnauthorized, utils.Envelope{"error": "user not found"})
 			return
 		}
+		if claims.TokenVersion != user.TokenVersion {
+			_ = utils.WriteJSON(w, http.StatusUnauthorized, utils.Envelope{"error": "invalid or expired token"})
+			return
+		}
 
 		r = SetUser(r, user)
 		next.ServeHTTP(w, r)

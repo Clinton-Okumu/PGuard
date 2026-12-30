@@ -21,7 +21,7 @@ import (
 
 // MockUserStore implements store.UserStore in memory
 type MockUserStore struct {
-	users map[uint]*store.User
+	users  map[uint]*store.User
 	nextID uint
 }
 
@@ -88,6 +88,13 @@ func (m *MockUserStore) UpdateUser(user *store.User) error {
 	return nil
 }
 
+func (m *MockUserStore) IncrementTokenVersion(userID uint) error {
+	if u, ok := m.users[userID]; ok {
+		u.TokenVersion++
+	}
+	return nil
+}
+
 // MockTokenStore implements store.TokenStore in memory
 type MockTokenStore struct {
 	tokens map[string]*store.RefreshToken
@@ -113,6 +120,14 @@ func (m *MockTokenStore) CreateRefreshToken(userID uint, tokenHash string, devic
 	}
 	m.tokens[tokenHash] = token
 	m.nextID++
+	return token, nil
+}
+
+func (m *MockTokenStore) GetRefreshTokenByHash(tokenHash string) (*store.RefreshToken, error) {
+	token, exists := m.tokens[tokenHash]
+	if !exists {
+		return nil, nil
+	}
 	return token, nil
 }
 
@@ -335,7 +350,8 @@ func TestHandleLogout(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, res.StatusCode)
 
-	// Token must now be revoked
+	// Token must now be revoked and access-token version bumped
 	valid, _ := tokenStore.GetValidRefreshToken(hash)
 	assert.Nil(t, valid, "logged-out token must be revoked")
+	assert.Equal(t, 1, user.TokenVersion, "logout must invalidate access tokens issued before logout")
 }

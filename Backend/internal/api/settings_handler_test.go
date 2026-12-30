@@ -42,6 +42,19 @@ func (m *MockSettingsStore) Upsert(settings *store.UserSettings) (*store.UserSet
 	return settings, nil
 }
 
+func (m *MockSettingsStore) UpdateAtomic(userID uint, apply func(*store.UserSettings) error) (*store.UserSettings, error) {
+	current, ok := m.settings[userID]
+	if !ok {
+		current = store.DefaultUserSettings(userID)
+		current.ID = userID
+		m.settings[userID] = current
+	}
+	if err := apply(current); err != nil {
+		return nil, err
+	}
+	return current, nil
+}
+
 func TestSettingsHandler_HandleGetSettings(t *testing.T) {
 	logger := log.New(io.Discard, "", 0)
 	mockStore := NewMockSettingsStore()

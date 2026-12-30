@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type UserSettings struct {
@@ -48,6 +49,7 @@ func DefaultUserSettings(userID uint) *UserSettings {
 type SettingsStore interface {
 	GetByUserID(userID uint) (*UserSettings, error)
 	Upsert(settings *UserSettings) (*UserSettings, error)
+	UpdateAtomic(userID uint, apply func(*UserSettings) error) (*UserSettings, error)
 }
 
 type PostgresSettingsStore struct {
@@ -106,4 +108,42 @@ func (s *PostgresSettingsStore) Upsert(settings *UserSettings) (*UserSettings, e
 		return nil, err
 	}
 	return &existing, nil
+}
+
+// UpdateAtomic applies apply while holding a row lock so concurrent partial updates
+// (e.g. from two phones) cannot overwrite each other's fields.
+func (s *PostgresSettingsStore) UpdateAtomic(userID uint, apply func(*UserSettings) error) (*UserSettings, error) {
+	var result *UserSettings
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var current UserSettings
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("user_id = ?", userID).
+			First(&current).Error
+		if err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			current = *DefaultUserSettings(userID)
+			if err := apply(&current); err != nil {
+				return err
+			}
+			if err := tx.Create(&current).Error; err != nil {
+				return err
+			}
+			result = &current
+			return nil
+		}
+		if err := apply(&current); err != nil {
+			return err
+		}
+		if err := tx.Save(&current).Error; err != nil {
+			return err
+		}
+		result = &current
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }

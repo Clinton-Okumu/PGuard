@@ -26,6 +26,7 @@ type RefreshToken struct {
 
 type TokenStore interface {
 	CreateRefreshToken(userID uint, tokenHash string, deviceInfo string, expiresAt time.Time) (*RefreshToken, error)
+	GetRefreshTokenByHash(tokenHash string) (*RefreshToken, error)
 	GetValidRefreshToken(tokenHash string) (*RefreshToken, error)
 	RotateRefreshToken(oldTokenHash, newTokenHash, deviceInfo string, newExpiresAt time.Time) (*RefreshToken, error)
 	RevokeRefreshToken(tokenHash string) error
@@ -53,6 +54,18 @@ func (s *PostgresTokenStore) CreateRefreshToken(userID uint, tokenHash string, d
 		return nil, err
 	}
 	return token, nil
+}
+
+func (s *PostgresTokenStore) GetRefreshTokenByHash(tokenHash string) (*RefreshToken, error) {
+	var token RefreshToken
+	err := s.db.Where("token_hash = ?", tokenHash).First(&token).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &token, nil
 }
 
 func (s *PostgresTokenStore) GetValidRefreshToken(tokenHash string) (*RefreshToken, error) {

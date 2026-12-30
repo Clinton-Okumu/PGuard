@@ -82,7 +82,7 @@ func (h *AuthHandler) HandleGoogleAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accessToken, expiresIn, err := h.tokenService.GenerateAccessToken(user.ID, user.Email)
+	accessToken, expiresIn, err := h.tokenService.GenerateAccessToken(user.ID, user.Email, user.TokenVersion)
 	if err != nil {
 		h.logger.Printf("ERROR: generate access token: %v", err)
 		_ = utils.WriteJSON(w, http.StatusInternalServerError, utils.Envelope{"error": "Internal server error"})
@@ -154,7 +154,7 @@ func (h *AuthHandler) HandleRefreshToken(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	accessToken, expiresIn, err := h.tokenService.GenerateAccessToken(user.ID, user.Email)
+	accessToken, expiresIn, err := h.tokenService.GenerateAccessToken(user.ID, user.Email, user.TokenVersion)
 	if err != nil {
 		h.logger.Printf("ERROR: generate access token: %v", err)
 		_ = utils.WriteJSON(w, http.StatusInternalServerError, utils.Envelope{"error": "Internal server error"})
@@ -176,6 +176,13 @@ func (h *AuthHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	if req.RefreshToken != "" {
 		hash := tokens.HashToken(req.RefreshToken)
 		_ = h.tokenStore.RevokeRefreshToken(hash)
+		if stored, err := h.tokenStore.GetRefreshTokenByHash(hash); err == nil && stored != nil {
+			// Bump the user's token version so any still-valid access token issued
+			// before logout is rejected immediately by auth middleware.
+			if err := h.userStore.IncrementTokenVersion(stored.UserID); err != nil {
+				h.logger.Printf("ERROR: increment token version on logout: %v", err)
+			}
+		}
 	}
 
 	_ = utils.WriteJSON(w, http.StatusOK, utils.Envelope{"status": "logged_out"})

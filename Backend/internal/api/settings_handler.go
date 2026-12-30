@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"net/url"
@@ -57,6 +58,12 @@ func (h *SettingsHandler) HandleGetSettings(w http.ResponseWriter, r *http.Reque
 	_ = utils.WriteJSON(w, http.StatusOK, utils.Envelope{"settings": settings})
 }
 
+type settingsValidationError struct {
+	message string
+}
+
+func (e settingsValidationError) Error() string { return e.message }
+
 func (h *SettingsHandler) HandleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	user := middleware.GetUser(r)
 	if user == nil || user.IsAnonymous() {
@@ -71,92 +78,84 @@ func (h *SettingsHandler) HandleUpdateSettings(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	current, err := h.settingsStore.GetByUserID(user.ID)
-	if err != nil {
-		h.logger.Printf("ERROR: fetch current settings for update: %v", err)
-		_ = utils.WriteJSON(w, http.StatusInternalServerError, utils.Envelope{"error": "Internal server error"})
-		return
-	}
-
-	if req.BlockAdultContent != nil {
-		current.BlockAdultContent = *req.BlockAdultContent
-	}
-	if req.BlockShorts != nil {
-		current.BlockShorts = *req.BlockShorts
-	}
-	if req.BlockWhatsAppChannels != nil {
-		current.BlockWhatsAppChannels = *req.BlockWhatsAppChannels
-	}
-	if req.BlockInstagramReels != nil {
-		current.BlockInstagramReels = *req.BlockInstagramReels
-	}
-	if req.BlockTikTok != nil {
-		current.BlockTikTok = *req.BlockTikTok
-	}
-	if req.UninstallProtection != nil {
-		current.UninstallProtection = *req.UninstallProtection
-	}
-	if req.BlockUnsupportedBrowsers != nil {
-		current.BlockUnsupportedBrowsers = *req.BlockUnsupportedBrowsers
-	}
-	if req.BlockNewlyInstalledApps != nil {
-		current.BlockNewlyInstalledApps = *req.BlockNewlyInstalledApps
-	}
-	if req.BlockedScreenMessage != nil {
-		msg := strings.TrimSpace(*req.BlockedScreenMessage)
-		if msg == "" {
-			_ = utils.WriteJSON(w, http.StatusBadRequest, utils.Envelope{"error": "Blocked screen message cannot be empty"})
-			return
+	updated, err := h.settingsStore.UpdateAtomic(user.ID, func(current *store.UserSettings) error {
+		if req.BlockAdultContent != nil {
+			current.BlockAdultContent = *req.BlockAdultContent
 		}
-		if utf8.RuneCountInString(msg) > 300 {
-			_ = utils.WriteJSON(w, http.StatusBadRequest, utils.Envelope{"error": "Blocked screen message must be 300 characters or fewer"})
-			return
+		if req.BlockShorts != nil {
+			current.BlockShorts = *req.BlockShorts
 		}
-		current.BlockedScreenMessage = msg
-	}
-	if req.BlockedScreenCountdown != nil {
-		if *req.BlockedScreenCountdown < 0 || *req.BlockedScreenCountdown > 300 {
-			_ = utils.WriteJSON(w, http.StatusBadRequest, utils.Envelope{"error": "Countdown must be between 0 and 300 seconds"})
-			return
+		if req.BlockWhatsAppChannels != nil {
+			current.BlockWhatsAppChannels = *req.BlockWhatsAppChannels
 		}
-		current.BlockedScreenCountdown = *req.BlockedScreenCountdown
-	}
-	if req.RedirectURL != nil {
-		rawURL := strings.TrimSpace(*req.RedirectURL)
-		if rawURL != "" {
-			if strings.ContainsAny(rawURL, " \t\r\n") {
-				_ = utils.WriteJSON(w, http.StatusBadRequest, utils.Envelope{"error": "Redirect URL contains invalid whitespace"})
-				return
+		if req.BlockInstagramReels != nil {
+			current.BlockInstagramReels = *req.BlockInstagramReels
+		}
+		if req.BlockTikTok != nil {
+			current.BlockTikTok = *req.BlockTikTok
+		}
+		if req.UninstallProtection != nil {
+			current.UninstallProtection = *req.UninstallProtection
+		}
+		if req.BlockUnsupportedBrowsers != nil {
+			current.BlockUnsupportedBrowsers = *req.BlockUnsupportedBrowsers
+		}
+		if req.BlockNewlyInstalledApps != nil {
+			current.BlockNewlyInstalledApps = *req.BlockNewlyInstalledApps
+		}
+		if req.BlockedScreenMessage != nil {
+			msg := strings.TrimSpace(*req.BlockedScreenMessage)
+			if msg == "" {
+				return settingsValidationError{message: "Blocked screen message cannot be empty"}
 			}
-			toValidate := rawURL
-			if !strings.Contains(toValidate, "://") {
-				if strings.Contains(toValidate, ":") {
-					_ = utils.WriteJSON(w, http.StatusBadRequest, utils.Envelope{"error": "Redirect URL must use http or https"})
-					return
+			if utf8.RuneCountInString(msg) > 300 {
+				return settingsValidationError{message: "Blocked screen message must be 300 characters or fewer"}
+			}
+			current.BlockedScreenMessage = msg
+		}
+		if req.BlockedScreenCountdown != nil {
+			if *req.BlockedScreenCountdown < 0 || *req.BlockedScreenCountdown > 300 {
+				return settingsValidationError{message: "Countdown must be between 0 and 300 seconds"}
+			}
+			current.BlockedScreenCountdown = *req.BlockedScreenCountdown
+		}
+		if req.RedirectURL != nil {
+			rawURL := strings.TrimSpace(*req.RedirectURL)
+			if rawURL != "" {
+				if strings.ContainsAny(rawURL, " \t\r\n") {
+					return settingsValidationError{message: "Redirect URL contains invalid whitespace"}
 				}
-				toValidate = "https://" + toValidate
+				toValidate := rawURL
+				if !strings.Contains(toValidate, "://") {
+					if strings.Contains(toValidate, ":") {
+						return settingsValidationError{message: "Redirect URL must use http or https"}
+					}
+					toValidate = "https://" + toValidate
+				}
+				parsed, parseErr := url.Parse(toValidate)
+				if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+					return settingsValidationError{message: "Redirect URL must be a valid http or https URL"}
+				}
 			}
-			parsed, err := url.Parse(toValidate)
-			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-				_ = utils.WriteJSON(w, http.StatusBadRequest, utils.Envelope{"error": "Redirect URL must be a valid http or https URL"})
-				return
+			current.RedirectURL = rawURL
+		}
+		if req.AccountabilityMode != nil {
+			mode := strings.ToLower(strings.TrimSpace(*req.AccountabilityMode))
+			switch mode {
+			case "none", "friend", "self", "time_delay":
+				current.AccountabilityMode = mode
+			default:
+				return settingsValidationError{message: "accountability_mode must be 'none', 'friend', 'self', or 'time_delay'"}
 			}
 		}
-		current.RedirectURL = rawURL
-	}
-	if req.AccountabilityMode != nil {
-		mode := strings.ToLower(strings.TrimSpace(*req.AccountabilityMode))
-		switch mode {
-		case "none", "friend", "self", "time_delay":
-			current.AccountabilityMode = mode
-		default:
-			_ = utils.WriteJSON(w, http.StatusBadRequest, utils.Envelope{"error": "accountability_mode must be 'none', 'friend', 'self', or 'time_delay'"})
+		return nil
+	})
+	if err != nil {
+		var validationErr settingsValidationError
+		if errors.As(err, &validationErr) {
+			_ = utils.WriteJSON(w, http.StatusBadRequest, utils.Envelope{"error": validationErr.message})
 			return
 		}
-	}
-
-	updated, err := h.settingsStore.Upsert(current)
-	if err != nil {
 		h.logger.Printf("ERROR: save settings: %v", err)
 		_ = utils.WriteJSON(w, http.StatusInternalServerError, utils.Envelope{"error": "Failed to update settings"})
 		return

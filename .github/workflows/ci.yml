@@ -20,6 +20,7 @@ jobs:
           go-version-file: Backend/go.mod
       - run: go vet ./...
       - run: go test -race -v ./...
+      - run: go build ./...
 
   android:
     name: Android Unit Tests
@@ -35,3 +36,4 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew testDebugUnitTest
+      - run: ./gradlew lintDebug assembleDebug

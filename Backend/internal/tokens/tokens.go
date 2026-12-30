@@ -22,8 +22,9 @@ var (
 const devFallbackJWTSecret = "pguard-dev-jwt-super-secure-secret-key-32-chars"
 
 type UserClaims struct {
-	UserID uint   `json:"user_id"`
-	Email  string `json:"email"`
+	UserID       uint   `json:"user_id"`
+	Email        string `json:"email"`
+	TokenVersion int    `json:"tv"`
 	jwt.RegisteredClaims
 }
 
@@ -63,13 +64,14 @@ func NewTokenService() (*TokenService, error) {
 	}, nil
 }
 
-func (s *TokenService) GenerateAccessToken(userID uint, email string) (string, int64, error) {
+func (s *TokenService) GenerateAccessToken(userID uint, email string, tokenVersion int) (string, int64, error) {
 	duration := time.Duration(s.accessDurationMinutes) * time.Minute
 	expiresAt := time.Now().Add(duration)
 
 	claims := &UserClaims{
-		UserID: userID,
-		Email:  email,
+		UserID:       userID,
+		Email:        email,
+		TokenVersion: tokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   strconv.FormatUint(uint64(userID), 10),
 			ExpiresAt: jwt.NewNumericDate(expiresAt),

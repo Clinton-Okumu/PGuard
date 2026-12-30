@@ -46,7 +46,7 @@ func TestTokenService_AccessToken(t *testing.T) {
 	email := "test@example.com"
 
 	// 1. Generate access token
-	tokenStr, expiresIn, err := service.GenerateAccessToken(userID, email)
+	tokenStr, expiresIn, err := service.GenerateAccessToken(userID, email, 3)
 	require.NoError(t, err)
 	assert.NotEmpty(t, tokenStr)
 	assert.Greater(t, expiresIn, int64(0))
@@ -56,6 +56,7 @@ func TestTokenService_AccessToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, userID, claims.UserID)
 	assert.Equal(t, email, claims.Email)
+	assert.Equal(t, 3, claims.TokenVersion)
 	assert.Equal(t, "pguard-backend", claims.Issuer)
 
 	// 3. Reject invalid / forged token
