@@ -17,12 +17,17 @@ object SocialAppGuards {
 
     fun isYouTubePackage(packageName: String): Boolean {
         val lower = packageName.lowercase(Locale.ROOT)
-        return lower == "com.google.android.youtube" ||
-            lower.contains("youtube") ||
-            lower.contains("revanced") ||
-            lower.contains("vanced") ||
-            lower.contains("rvx") ||
-            lower.contains("morphe") ||
+        if (lower == "com.futo.platformplayer" ||
+            lower == "by.green.tuber" ||
+            lower == "com.teamsmart.videomanager.tv"
+        ) {
+            return true
+        }
+        return lower.contains("youtube") ||
+            lower.startsWith("app.revanced.android.youtube") ||
+            lower.startsWith("app.rvx.android.youtube") ||
+            lower.startsWith("app.morphe.android.youtube") ||
+            lower.startsWith("com.vanced.android.youtube") ||
             lower.contains("newpipe") ||
             lower.contains("pipepipe") ||
             lower.contains("libretube") ||
@@ -33,9 +38,7 @@ object SocialAppGuards {
             lower.contains("vuetube") ||
             lower.contains("smarttube") ||
             lower.contains("tubular") ||
-            lower.contains("tuber") ||
             lower.contains("grayjay") ||
-            lower == "com.futo.platformplayer" ||
             lower.contains("clipious") ||
             lower.contains("ytpro")
     }

@@ -172,6 +172,18 @@ func NewGoogleVerifier() *GoogleVerifier {
 	}
 }
 
+// ValidateConfiguration fails fast at startup when Google token verification is
+// impossible (bad config or no allowed client IDs in non-dev mode).
+func (v *GoogleVerifier) ValidateConfiguration() error {
+	if v.configErr != nil {
+		return v.configErr
+	}
+	if len(v.allowedClientIDs) == 0 && !v.devMockAuth {
+		return fmt.Errorf("%w: GOOGLE_CLIENT_IDS is not configured", ErrInvalidGoogleToken)
+	}
+	return nil
+}
+
 func (v *GoogleVerifier) VerifyToken(ctx context.Context, rawToken string) (*GooglePayload, error) {
 	if rawToken == "" {
 		return nil, errors.New("token cannot be empty")

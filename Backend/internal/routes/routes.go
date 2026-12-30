@@ -15,7 +15,7 @@ import (
 )
 
 func parseAllowedOrigins() []string {
-	raw := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
+	raw := strings.Trim(strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS")), `"'`)
 	if raw != "" {
 		var origins []string
 		for _, o := range strings.Split(raw, ",") {

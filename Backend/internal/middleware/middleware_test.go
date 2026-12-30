@@ -136,6 +136,12 @@ func TestSecurityMiddleware(t *testing.T) {
 		assert.Equal(t, http.StatusRequestEntityTooLarge, rr.Code)
 	})
 
+	t.Run("RateLimiter uses right-most X-Forwarded-For entry", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("X-Forwarded-For", "1.2.3.4, 203.0.113.10")
+		assert.Equal(t, "203.0.113.10", extractClientIP(req))
+	})
+
 	t.Run("RateLimiter returns 429 once limit exceeded", func(t *testing.T) {
 		rl := NewRateLimiter(2, time.Minute)
 		handler := rl.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

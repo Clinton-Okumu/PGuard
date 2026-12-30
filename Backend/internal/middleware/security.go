@@ -88,10 +88,13 @@ func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
 }
 
 func extractClientIP(r *http.Request) string {
+	// Behind a reverse proxy, X-Forwarded-For is "spoofed..., client" where the trusted
+	// proxy appends the real client to the right. Use the right-most entry instead of the
+	// client-controlled left-most entry.
 	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
 		parts := strings.Split(xff, ",")
-		if len(parts) > 0 && strings.TrimSpace(parts[0]) != "" {
-			return strings.TrimSpace(parts[0])
+		if last := strings.TrimSpace(parts[len(parts)-1]); last != "" {
+			return last
 		}
 	}
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))

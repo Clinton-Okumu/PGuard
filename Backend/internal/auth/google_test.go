@@ -73,6 +73,23 @@ func TestGoogleVerifier_VerifyToken(t *testing.T) {
 		assert.True(t, v.devMockAuth)
 	})
 
+	t.Run("ValidateConfiguration fails when GOOGLE_CLIENT_IDS is empty and DEV_MOCK_AUTH is false", func(t *testing.T) {
+		t.Setenv("DEV_MOCK_AUTH", "false")
+		t.Setenv("GOOGLE_CLIENT_IDS", "")
+		v := NewGoogleVerifier()
+		assert.Error(t, v.ValidateConfiguration())
+	})
+
+	t.Run("ValidateConfiguration succeeds with client IDs or dev mock auth", func(t *testing.T) {
+		t.Setenv("DEV_MOCK_AUTH", "false")
+		t.Setenv("GOOGLE_CLIENT_IDS", "client-a,client-b")
+		assert.NoError(t, NewGoogleVerifier().ValidateConfiguration())
+
+		t.Setenv("DEV_MOCK_AUTH", "true")
+		t.Setenv("GOOGLE_CLIENT_IDS", "")
+		assert.NoError(t, NewGoogleVerifier().ValidateConfiguration())
+	})
+
 	t.Run("fails closed when GOOGLE_CLIENT_IDS is empty and DEV_MOCK_AUTH is false", func(t *testing.T) {
 		t.Setenv("DEV_MOCK_AUTH", "false")
 		t.Setenv("GOOGLE_CLIENT_IDS", "")

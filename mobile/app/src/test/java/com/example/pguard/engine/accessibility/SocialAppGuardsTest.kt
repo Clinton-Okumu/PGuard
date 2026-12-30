@@ -343,5 +343,8 @@ class SocialAppGuardsTest {
             assertTrue("Expected $pkg to be recognized as YouTube", SocialAppGuards.isYouTubePackage(pkg))
         }
         assertFalse(SocialAppGuards.isYouTubePackage("com.android.chrome"))
+        assertFalse(SocialAppGuards.isYouTubePackage("app.morphe.android.apps.photos"))
+        assertFalse(SocialAppGuards.isYouTubePackage("com.example.tubers"))
+        assertTrue(SocialAppGuards.isYouTubePackage("app.morphe.android.youtube"))
     }
 }

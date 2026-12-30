@@ -17,6 +17,7 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
+import com.example.pguard.BuildConfig
 import com.example.pguard.engine.accountability.SecurityAlertReporter
 import com.example.pguard.engine.filter.ContentFilter
 import com.example.pguard.engine.vpn.PGuardVpnService
@@ -226,6 +227,13 @@ class PGuardAccessibilityService : AccessibilityService() {
 
     private val contentFilter = ContentFilter.Default
     private val scopedSuppressions = ConcurrentHashMap<String, Long>()
+
+    /** Logs block diagnostics containing screen text/URLs only in debug builds. */
+    private inline fun logSensitiveBlock(message: () -> String) {
+        if (BuildConfig.DEBUG) {
+            Log.w(TAG, message())
+        }
+    }
 
     private var lastBlockedUrl: String? = null
     private var lastBlockedTimestamp: Long = 0L
@@ -462,7 +470,7 @@ class PGuardAccessibilityService : AccessibilityService() {
                     null
                 }
                 if (match != null) {
-                    Log.w(TAG, "In-app input block in $packageName: $match")
+                    logSensitiveBlock { "In-app input block in $packageName: $match" }
                     triggerBlock(match, packageName, scopePrefix = "inapp")
                     return
                 }
@@ -485,7 +493,7 @@ class PGuardAccessibilityService : AccessibilityService() {
                 whitelist = whitelistedKeywords
             )
             if (clickMatch != null) {
-                Log.w(TAG, "In-app click block in $packageName: $clickMatch")
+                logSensitiveBlock { "In-app click block in $packageName: $clickMatch" }
                 triggerBlock(clickMatch, packageName, scopePrefix = "inapp")
                 return
             }
@@ -502,7 +510,7 @@ class PGuardAccessibilityService : AccessibilityService() {
                 val blockedMatch = contentFilter.matchesCustomBlocklist(eventText, customBlocklist) ||
                     (isAdultBlockingEnabled && contentFilter.findAdultPageContent(listOf(eventText)) != null)
                 if (blockedMatch) {
-                    Log.w(TAG, "In-app WebView block in $packageName: $eventText")
+                    logSensitiveBlock { "In-app WebView block in $packageName: $eventText" }
                     triggerBlock(eventText, packageName, scopePrefix = "inapp")
                     return
                 }
@@ -574,7 +582,7 @@ class PGuardAccessibilityService : AccessibilityService() {
                 whitelist = whitelistedKeywords
             )
             if (adultMatch != null) {
-                Log.w(TAG, "In-app adult screen block in $packageName: $adultMatch")
+                logSensitiveBlock { "In-app adult screen block in $packageName: $adultMatch" }
                 triggerBlock(adultMatch, packageName, scopePrefix = "inapp")
                 return true
             }
@@ -586,7 +594,7 @@ class PGuardAccessibilityService : AccessibilityService() {
                     !contentFilter.matchesWhitelist(txt, whitelistedKeywords) &&
                     contentFilter.matchesCustomBlocklist(txt, customBlocklist)
                 ) {
-                    Log.w(TAG, "In-app custom blocklist match in $packageName: $txt")
+                    logSensitiveBlock { "In-app custom blocklist match in $packageName: $txt" }
                     triggerBlock(txt, packageName, scopePrefix = "inapp")
                     return true
                 }
@@ -663,7 +671,7 @@ class PGuardAccessibilityService : AccessibilityService() {
                 return
             }
             if (shouldBlockUrlOrQuery(detectedUrl.value)) {
-                Log.w(TAG, "Instant block triggered by address bar URL: ${detectedUrl.value}")
+                logSensitiveBlock { "Instant block triggered by address bar URL: ${detectedUrl.value}" }
                 triggerBlock(detectedUrl.value, packageName)
                 return
             }
@@ -680,7 +688,7 @@ class PGuardAccessibilityService : AccessibilityService() {
                     return
                 }
                 if (shouldBlockUrlOrQuery(eventText)) {
-                    Log.w(TAG, "Instant block triggered by input event text: $eventText")
+                    logSensitiveBlock { "Instant block triggered by input event text: $eventText" }
                     triggerBlock(eventText, packageName)
                     return
                 }
@@ -700,14 +708,14 @@ class PGuardAccessibilityService : AccessibilityService() {
                     whitelist = whitelistedKeywords
                 )
                 if (clickMatch != null) {
-                    Log.w(TAG, "Instant block triggered by browser click: $clickMatch")
+                    logSensitiveBlock { "Instant block triggered by browser click: $clickMatch" }
                     triggerBlock(clickMatch, packageName)
                     return
                 }
             } else if (!contentFilter.matchesWhitelist(eventText, whitelistedKeywords) &&
                 shouldBlockPageSnippet(eventText)
             ) {
-                Log.w(TAG, "Instant block triggered by page snippet: $eventText")
+                logSensitiveBlock { "Instant block triggered by page snippet: $eventText" }
                 triggerBlock(eventText, packageName)
                 return
             }
@@ -770,7 +778,7 @@ class PGuardAccessibilityService : AccessibilityService() {
                     return
                 }
                 if (shouldBlockUrlOrQuery(fallbackUrl.value)) {
-                    Log.w(TAG, "Throttled fallback address bar match: ${fallbackUrl.value}")
+                    logSensitiveBlock { "Throttled fallback address bar match: ${fallbackUrl.value}" }
                     triggerBlock(fallbackUrl.value, packageName)
                     return
                 }
@@ -791,7 +799,7 @@ class PGuardAccessibilityService : AccessibilityService() {
             if (!contentFilter.matchesWhitelist(txt, whitelistedKeywords) &&
                 shouldBlockCustomOrSocialUrl(txt)
             ) {
-                Log.w(TAG, "Deep scan custom/social match: $txt")
+                logSensitiveBlock { "Deep scan custom/social match: $txt" }
                 triggerBlock(txt, packageName)
                 return
             }
@@ -813,7 +821,7 @@ class PGuardAccessibilityService : AccessibilityService() {
                 whitelist = whitelistedKeywords
             )
             if (matchedAdult != null) {
-                Log.w(TAG, "Tiered/social adult page match: $matchedAdult")
+                logSensitiveBlock { "Tiered/social adult page match: $matchedAdult" }
                 triggerBlock(matchedAdult, packageName)
             }
         }
@@ -1103,7 +1111,7 @@ class PGuardAccessibilityService : AccessibilityService() {
         HabitsManager.recordBlockInterception(applicationContext)
 
         val scopeKey = "$scopePrefix:$packageName"
-        Log.w(TAG, "BLOCKED restricted content detected: $target")
+        logSensitiveBlock { "BLOCKED restricted content detected: $target" }
 
         // Immediately leave the blocked app/tab so video/audio stops before the overlay even counts down
         performGlobalAction(GLOBAL_ACTION_HOME)
@@ -1241,7 +1249,7 @@ class PGuardAccessibilityService : AccessibilityService() {
             (System.currentTimeMillis() - lastShortsBlockedTimestamp) >= SHORTS_COOLDOWN_MS &&
             SocialAppGuards.isShortsActiveInHierarchy(roots)
         ) {
-            Log.w(TAG, "Shorts hierarchy match: ${SocialAppGuards.debugShortsReasons(roots)}")
+            logSensitiveBlock { "Shorts hierarchy match: ${SocialAppGuards.debugShortsReasons(roots)}" }
             triggerShortsBlock(packageName)
             return true
         }
@@ -1279,7 +1287,7 @@ class PGuardAccessibilityService : AccessibilityService() {
         }
 
         if (SocialAppGuards.isYouTubeShortsEventMatch(event)) {
-            Log.w(TAG, "Shorts event match: ${describeShortsEvent(event)}")
+            logSensitiveBlock { "Shorts event match: ${describeShortsEvent(event)}" }
             triggerShortsBlock(packageName)
             return true
         }

@@ -55,6 +55,9 @@ func NewApplication() (*Application, error) {
 
 	// Services
 	googleVerifier := auth.NewGoogleVerifier()
+	if err := googleVerifier.ValidateConfiguration(); err != nil {
+		return nil, fmt.Errorf("invalid Google auth configuration: %w", err)
+	}
 	tokenService, err := tokens.NewTokenService()
 	if err != nil {
 		return nil, fmt.Errorf("token service initialization failed: %w", err)
